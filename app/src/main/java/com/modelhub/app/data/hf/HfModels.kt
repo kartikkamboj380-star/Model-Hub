@@ -80,6 +80,8 @@ data class HfModelDetail(
     val ggufArchitecture: String?,
     val ggufContextLength: Long?,
     val libraryName: String?,
+    /** Repo commit hash at fetch time — used to pin download URLs (brief §9). */
+    val repoSha: String?,
     val files: List<HfFileInfo>,
 ) {
     val ggufFiles: List<HfFileInfo> get() = files.filter { it.isGguf }
@@ -181,6 +183,7 @@ fun parseModelDetail(json: JSONObject): HfModelDetail {
         ggufArchitecture = gguf?.optStringOrNull("architecture"),
         ggufContextLength = gguf?.optLongOrNull("context_length"),
         libraryName = json.optStringOrNull("library_name"),
+        repoSha = json.optStringOrNull("sha"),
         files = files,
     )
 }

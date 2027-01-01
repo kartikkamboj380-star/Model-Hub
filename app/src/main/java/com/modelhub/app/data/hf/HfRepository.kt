@@ -40,7 +40,8 @@ class HfRepository(private val client: HfApiClient) {
 
     suspend fun detail(modelId: String): HfModelDetail = client.getModelDetail(modelId)
 
-    fun downloadUrl(modelId: String, filename: String): String = client.resolveUrl(modelId, filename)
+    fun downloadUrl(modelId: String, filename: String, revision: String? = null): String =
+        client.resolveUrl(modelId, filename, revision)
 
     enum class Sort(val label: String, val apiValue: String) {
         DOWNLOADS("Most downloaded", "downloads"),

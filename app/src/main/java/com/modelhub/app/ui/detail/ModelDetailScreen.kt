@@ -250,24 +250,51 @@ fun ModelDetailScreen(
                             }
                             DownloadStatus.COMPLETED -> Unit
                             null -> {
-                                val primaryActionLabel = when (plan.support) {
-                                    SupportLevel.SUPPORTED_LOCALLY ->
-                                        "Download model · ~${CompatibilityEngine.formatBytes(plan.requiredBytes)}"
-                                    else ->
-                                        "Download anyway · ~${CompatibilityEngine.formatBytes(plan.requiredBytes)} (not runnable here)"
-                                }
-                                Button(
-                                    onClick = {
-                                        if (plan.support == SupportLevel.SUPPORTED_LOCALLY) {
-                                            viewModel.downloadPlan()
-                                        } else {
-                                            confirmNonRunnable = true
+                                // Brief §10/§11: supported versions download directly
+                                // (with a confirm when they barely fit); versions the
+                                // engine cannot run get NO download button at all.
+                                when (plan.support) {
+                                    SupportLevel.SUPPORTED_LOCALLY -> {
+                                        val tooBig = state.compat?.level == com.modelhub.app.core.compat.CompatLevel.TOO_LARGE
+                                        Button(
+                                            onClick = {
+                                                if (tooBig) confirmNonRunnable = true else viewModel.downloadPlan()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(Icons.Filled.Download, contentDescription = null)
+                                            Text(
+                                                if (tooBig) {
+                                                    "Download anyway · ~${CompatibilityEngine.formatBytes(plan.requiredBytes)} (won't fit well)"
+                                                } else {
+                                                    "Download model · ~${CompatibilityEngine.formatBytes(plan.requiredBytes)}"
+                                                }
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.Filled.Download, contentDescription = null)
-                                    Text(primaryActionLabel)
+                                    }
+                                    else -> {
+                                        Card(modifier = Modifier.fillMaxWidth()) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    "This model isn't supported",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                )
+                                                plan.reasons.forEach {
+                                                    Text(
+                                                        "•  $it",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                TextButton(onClick = onBack) { Text("Find a supported model") }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -386,12 +413,12 @@ fun ModelDetailScreen(
     if (confirmNonRunnable) {
         AlertDialog(
             onDismissRequest = { confirmNonRunnable = false },
-            title = { Text("Download a model this phone can't run?") },
+            title = { Text("Download a model that barely fits?") },
             text = {
                 Text(
-                    "This model's format can't be executed on Android by Model Hub — it can be downloaded and kept " +
-                        "in the library, but there is no bundled runtime to use it locally. " +
-                        (if (state.plan?.cloudCapable == true) "You could run it through your own OpenAI-compatible server instead." else ""),
+                    "This version barely fits or doesn't fit your phone's memory. You can download it anyway, " +
+                        "but it may be slow or fail to load. " +
+                        (if (state.plan?.cloudCapable == true) "You could also run it through your own OpenAI-compatible server." else ""),
                 )
             },
             confirmButton = {
@@ -533,8 +560,16 @@ private fun VariantRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> OutlinedButton(onClick = onDownload) {
-                        Text(if (recordStatus == DownloadStatus.FAILED) "Retry" else "Download")
+                    else -> if (com.modelhub.app.core.gguf.QuantSupport.isSupported(file.quantLabel)) {
+                        OutlinedButton(onClick = onDownload) {
+                            Text(if (recordStatus == DownloadStatus.FAILED) "Retry" else "Download")
+                        }
+                    } else {
+                        Text(
+                            "Not supported (${file.quantLabel})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }

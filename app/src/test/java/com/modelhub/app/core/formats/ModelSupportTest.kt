@@ -40,6 +40,7 @@ class ModelSupportTest {
         ggufArchitecture = ggufArch,
         ggufContextLength = null,
         libraryName = libraryName,
+        repoSha = "9217f5db79a29953eb74d5343926648285ec7e67",
         files = files,
     )
 
@@ -273,3 +274,10 @@ class ModelSupportTest {
         assertNull(ModelSupport.pickBestQuant(listOf(file("a-q2_k.gguf", 2L))))
     }
 }
+
+    @Test
+    fun planCarriesRepoRevisionForPinnedDownloads() {
+        val d = detail("test/pinned", listOf(file("model-q4_k_m.gguf")))
+        val plan = ModelSupport.analyze(d)
+        assertEquals("9217f5db79a29953eb74d5343926648285ec7e67", plan.revision)
+    }

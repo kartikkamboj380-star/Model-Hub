@@ -35,7 +35,7 @@ class AppContainer(context: Context) {
         appContext,
         downloadRegistry,
         modelsDir,
-        _urlBuilder = { modelId, filename -> hfClient.resolveUrl(modelId, filename) },
+        _urlBuilder = { modelId, filename, revision -> hfClient.resolveUrl(modelId, filename, revision) },
     )
 
     /** Refreshed on demand (free storage changes as downloads progress). */

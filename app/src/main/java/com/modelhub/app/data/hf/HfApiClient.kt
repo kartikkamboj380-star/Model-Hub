@@ -71,9 +71,13 @@ class HfApiClient(
         parseModelDetail(json)
     }
 
-    /** Public download URL for a repo file (token, if any, is added at request time). */
-    fun resolveUrl(modelId: String, filename: String): String =
-        "$BASE/${encodePath(modelId)}/resolve/main/${encodePath(filename)}"
+    /**
+     * Public download URL for a repo file (token, if any, is added at request
+     * time). [revision] should be the repo's commit hash from the detail
+     * response so a file cannot change underneath a resumed download.
+     */
+    fun resolveUrl(modelId: String, filename: String, revision: String? = null): String =
+        "$BASE/${encodePath(modelId)}/resolve/${encodePath(revision?.takeIf { it.isNotBlank() } ?: "main")}/${encodePath(filename)}"
 
     /**
      * Opens a connection for a (possibly resumed) file download.

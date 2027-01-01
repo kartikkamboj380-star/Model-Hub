@@ -77,6 +77,8 @@ data class ModelPlan(
     val architecture: String?,
     /** Filename to open for Chat once downloaded (GGUF primary weights). */
     val primaryFilename: String?,
+    /** Repo commit to pin download URLs against (null = branch "main"). */
+    val revision: String? = null,
     /** The model can be served by a user-configured OpenAI-compatible endpoint. */
     val cloudCapable: Boolean,
     /** Human-readable explanation of the support decision. */
@@ -167,6 +169,7 @@ object ModelSupport {
                 shardCount = 0,
                 architecture = detail.ggufArchitecture,
                 primaryFilename = null,
+                revision = detail.repoSha,
                 cloudCapable = cloudCapableOf(detail),
                 reasons = listOf(
                     "This repository does not contain weight files this app can identify " +
@@ -197,6 +200,7 @@ object ModelSupport {
                 shardCount = 0,
                 architecture = detail.ggufArchitecture,
                 primaryFilename = null,
+                revision = detail.repoSha,
                 cloudCapable = cloudCapableOf(detail),
                 reasons = listOf("The repository is tagged GGUF but contains no .gguf weight files yet."),
             )
@@ -269,6 +273,7 @@ object ModelSupport {
             shardCount = selection.shardCount,
             architecture = arch,
             primaryFilename = if (support == SupportLevel.SUPPORTED_LOCALLY) plannedWeights.firstOrNull()?.filename else null,
+            revision = detail.repoSha,
             cloudCapable = cloudCapableOf(detail),
             reasons = reasons,
         )
@@ -383,6 +388,7 @@ object ModelSupport {
             shardCount = weights.size,
             architecture = null,
             primaryFilename = null,
+            revision = detail.repoSha,
             cloudCapable = cloudCapableOf(detail),
             reasons = reasons,
         )

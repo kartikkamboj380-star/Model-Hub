@@ -107,6 +107,7 @@ class ModelDetailViewModel(
                     filename = file.filename,
                     url = hfRepository.downloadUrl(modelId, file.filename),
                     expectedSizeBytes = file.sizeBytes,
+                    revision = _state.value.plan?.revision,
                 )
             } catch (e: DownloadException) {
                 _state.value = _state.value.copy(actionError = e.message)

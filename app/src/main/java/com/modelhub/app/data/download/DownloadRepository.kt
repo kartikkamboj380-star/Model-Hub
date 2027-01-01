@@ -24,7 +24,8 @@ class DownloadRepository(
     private val context: Context,
     val registry: DownloadRegistry,
     val modelsDir: File,
-    private val _urlBuilder: (modelId: String, filename: String) -> String = { _, _ -> "" },
+    private val _urlBuilder: (modelId: String, filename: String, revision: String?) -> String =
+        { _, _, _ -> "" },
 ) {
     val records: StateFlow<List<DownloadRecord>> get() = registry.records
 
@@ -35,6 +36,16 @@ class DownloadRepository(
      * Returns the record id. Throws [DownloadException] if storage is insufficient.
      */
     suspend fun enqueue(modelId: String, filename: String, url: String, expectedSizeBytes: Long?): String {
+        return enqueue(modelId, filename, url, expectedSizeBytes, revision = null)
+    }
+
+    suspend fun enqueue(
+        modelId: String,
+        filename: String,
+        url: String,
+        expectedSizeBytes: Long?,
+        revision: String? = null,
+    ): String {
         registry.findForFile(modelId, filename)?.let { existing ->
             when (existing.status) {
                 DownloadStatus.COMPLETED, DownloadStatus.QUEUED, DownloadStatus.RUNNING -> return existing.id
@@ -104,7 +115,7 @@ class DownloadRepository(
             val safeName = DownloadVerification.safeRelativeName(pf.filename)
                 ?: throw DownloadException("Repository file has an unsafe name: ${pf.filename}")
             val relativePath = "$dir/$safeName"
-            val url = _urlBuilder(plan.modelId, pf.filename)
+            val url = _urlBuilder(plan.modelId, pf.filename, plan.revision)
             val existing = registry.records.value.firstOrNull { it.localRelativePath == relativePath }
             val record = DownloadRecord(
                 id = existing?.id ?: UUID.randomUUID().toString().take(12),

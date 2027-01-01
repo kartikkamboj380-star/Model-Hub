@@ -1,0 +1,22 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+# OS
+.DS_Store
+# Local tooling scratch (never commit)
+.scratch/
+tools/poc/
+# Signing
+*.keystore
+keystore.properties
+
+# Python
+__pycache__/
+*.pyc

@@ -63,7 +63,7 @@ class DiscoverViewModel(private val repository: HfRepository) : ViewModel() {
             try {
                 val first = repository.search(snapshot.query, snapshot.mode, snapshot.sort, limit = PAGE_SIZE)
                 var models = first.models
-                var cursor = first.nextCursor
+                var cursor = first.nextCursorUrl
                 // In GGUF mode the client-side filter can leave a page nearly empty;
                 // pull a few more pages so the grid isn't misleadingly short.
                 var pages = 1
@@ -78,7 +78,7 @@ class DiscoverViewModel(private val repository: HfRepository) : ViewModel() {
                         limit = PAGE_SIZE, cursorUrl = cursor,
                     )
                     models = models + more.models
-                    cursor = more.nextCursor
+                    cursor = more.nextCursorUrl
                     pages++
                 }
                 nextCursor = cursor
@@ -110,11 +110,11 @@ class DiscoverViewModel(private val repository: HfRepository) : ViewModel() {
                     current.query, current.mode, current.sort,
                     limit = PAGE_SIZE, cursorUrl = cursor,
                 )
-                nextCursor = page.nextCursor
+                nextCursor = page.nextCursorUrl
                 _state.value = _state.value.copy(
                     models = _state.value.models + page.models,
                     isLoadingMore = false,
-                    endReached = page.nextCursor == null,
+                    endReached = page.nextCursorUrl == null,
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(

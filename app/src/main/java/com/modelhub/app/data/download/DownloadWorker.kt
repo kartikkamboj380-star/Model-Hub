@@ -86,7 +86,7 @@ class DownloadWorker(
             registry.update(recordId) { it.copy(status = DownloadStatus.RUNNING, errorMessage = null) }
 
             val resumeFrom = if (partFile.exists()) partFile.length() else 0L
-            val client = HfApiClient { container.tokenStore.getToken() }
+            val client = HfApiClient(tokenProvider = { container.tokenStore.getToken() })
             val conn = client.openDownloadConnection(record.url, resumeFrom)
             try {
                 val code = conn.responseCode

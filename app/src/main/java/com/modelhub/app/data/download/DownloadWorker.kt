@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 
@@ -85,7 +86,7 @@ class DownloadWorker(
                 }
 
                 conn.inputStream.use { input ->
-                    partFile.outputStream(append).use { output ->
+                    FileOutputStream(partFile, append).use { output ->
                         val buffer = ByteArray(128 * 1024)
                         var done = downloaded
                         var lastUpdateMillis = 0L

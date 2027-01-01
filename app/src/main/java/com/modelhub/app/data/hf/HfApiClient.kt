@@ -133,7 +133,11 @@ class HfApiClient(
 
     private fun mapHttpError(code: Int, conn: HttpURLConnection, notFoundId: String?): HfException {
         val serverMessage = try {
-            conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText(1024) }
+            conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { reader ->
+                val buf = CharArray(1024)
+                val n = reader.read(buf)
+                if (n > 0) String(buf, 0, n) else null
+            }
                 ?.let { JSONObject(it).optString("error").ifBlank { null } }
         } catch (e: Exception) {
             null

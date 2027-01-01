@@ -168,7 +168,7 @@ class DownloadRepository(
 
     companion object {
         fun sanitize(modelId: String): String =
-            modelId.replace('/', '__').replace(Regex("[^A-Za-z0-9._-]"), "_")
+            modelId.replace('/', "__").replace(Regex("[^A-Za-z0-9._-]"), "_")
     }
 }
 

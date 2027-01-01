@@ -20,18 +20,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -40,15 +48,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.modelhub.app.data.chat.Conversation
+import com.modelhub.app.data.chat.ConversationGroups
 import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.LoadingState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +68,9 @@ fun ChatScreen(
     onBack: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
+    var showHistory by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val loadState = viewModel.loadState
     val messages = viewModel.messages
     val listState = rememberLazyListState()
@@ -68,6 +82,7 @@ fun ChatScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) { data -> Snackbar(data) } },
         topBar = {
             TopAppBar(
                 title = {
@@ -95,6 +110,9 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showHistory = true }) {
+                        Icon(Icons.Filled.History, contentDescription = "Chat history")
+                    }
                     if (loadState is ChatLoadState.Ready) {
                         IconButton(onClick = { viewModel.clearChat() }) {
                             Icon(Icons.Filled.Clear, contentDescription = "Clear chat")
@@ -104,6 +122,32 @@ fun ChatScreen(
             )
         },
     ) { padding ->
+        if (showHistory) {
+            HistorySheet(
+                viewModel = viewModel,
+                onOpen = { id ->
+                    showHistory = false
+                    input = ""
+                    viewModel.openConversation(id)
+                },
+                onNewChat = {
+                    showHistory = false
+                    viewModel.clearChat()
+                },
+                onDelete = { deleted ->
+                    scope.launch {
+                        val result = snackbarHostState.showSnackbar(
+                            message = "Chat deleted",
+                            actionLabel = "Undo",
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.undoDeleteConversation(deleted)
+                        }
+                    }
+                },
+                onDismiss = { showHistory = false },
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -252,16 +296,7 @@ private fun MessageBubble(message: ChatUiMessage) {
                 .weight(1f, fill = false)
                 .clip(shape)
                 .background(
-                    if (isUser) {
-                        Brush.horizontalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.secondary,
-                            )
-                        )
-                    } else {
-                        Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceVariant))
-                    }
+                    if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                 )
                 .padding(horizontal = 15.dp, vertical = 11.dp)
         ) {
@@ -281,6 +316,17 @@ private fun MessageBubble(message: ChatUiMessage) {
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 )
+                if (message.interrupted) {
+                    Text(
+                        "Stopped",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isUser) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 if (message.isStreaming) {
                     Text(
                         "Generating\u2026",
@@ -296,4 +342,114 @@ private fun MessageBubble(message: ChatUiMessage) {
         }
         if (!isUser) Spacer(Modifier.width(56.dp))
     }
+}
+
+
+/**
+ * Chat history (brief section 7.1): all saved conversations grouped into
+ * Today / Yesterday / Earlier, one tap opens the chat (its model reloads),
+ * delete with Undo, plus a way to start a new chat.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySheet(
+    viewModel: ChatViewModel,
+    onOpen: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onDelete: (Conversation) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var items by remember { mutableStateOf(viewModel.historyConversations()) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Chat history", style = MaterialTheme.typography.titleLarge)
+                Button(onClick = onNewChat) { Text("New chat") }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (items.isEmpty()) {
+                Text(
+                    "No saved chats yet. Chats are kept on this phone and appear here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn {
+                    val groups = ConversationGroups.group(items, System.currentTimeMillis())
+                    listOf(
+                        ConversationGroups.TODAY,
+                        ConversationGroups.YESTERDAY,
+                        ConversationGroups.EARLIER,
+                    ).forEach { label ->
+                        val groupItems = groups[label].orEmpty()
+                        if (groupItems.isNotEmpty()) {
+                            item(key = "header-$label") {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                            items(groupItems, key = { it.id }) { conversation ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            conversation.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            subtitleFor(conversation),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        items = items.filterNot { it.id == conversation.id }
+                                        viewModel.deleteConversation(conversation.id)
+                                        onDelete(conversation)
+                                    }) {
+                                        Icon(
+                                            Icons.Filled.DeleteOutline,
+                                            contentDescription = "Delete chat: ${conversation.title}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        }
+    }
+}
+
+private fun subtitleFor(conversation: Conversation): String {
+    val path = conversation.modelPath ?: return "Chat"
+    if (path.startsWith("cloud:")) {
+        val model = path.removePrefix("cloud:")
+        return "Your own server \u00b7 $model"
+    }
+    return path.substringAfterLast('/').substringBeforeLast('.')
 }

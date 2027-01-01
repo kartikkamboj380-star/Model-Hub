@@ -9,6 +9,7 @@ import com.modelhub.app.data.hf.HfApiClient
 import com.modelhub.app.data.hf.HfRepository
 import com.modelhub.app.data.storage.AppSettings
 import com.modelhub.app.data.storage.LoadGuard
+import com.modelhub.app.data.chat.ConversationStore
 import com.modelhub.app.data.cloud.CloudChatClient
 import com.modelhub.app.data.cloud.CloudEndpointStore
 import com.modelhub.app.data.storage.UserTokenStore
@@ -26,6 +27,9 @@ class AppContainer(context: Context) {
 
     /** Crash-loop guard: tracks model loads that may have killed the process. */
     val loadGuard = LoadGuard(appContext)
+
+    /** Chat persistence: chats survive closing the app (brief §13/§14). */
+    val conversations = ConversationStore(appContext)
 
     /** Optional user-configured OpenAI-compatible server (the cloud route). */
     val cloudStore = CloudEndpointStore(appContext)

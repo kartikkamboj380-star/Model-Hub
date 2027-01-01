@@ -20,6 +20,9 @@ import com.modelhub.app.core.tokenizer.ChatTemplateException
 import com.modelhub.app.core.tokenizer.ChatTemplates
 import com.modelhub.app.core.tokenizer.Tokenizer
 import com.modelhub.app.core.tokenizer.UnsupportedTokenizerException
+import com.modelhub.app.data.chat.Conversation
+import com.modelhub.app.data.chat.ConversationTitles
+import com.modelhub.app.data.chat.StoredMessage
 import com.modelhub.app.data.storage.AppSettingsData
 import com.modelhub.app.data.storage.ContextChoice
 import com.modelhub.app.di.AppContainer
@@ -42,6 +45,7 @@ data class ChatUiMessage(
     val role: ChatRole,
     val content: String,
     val isStreaming: Boolean = false,
+    val interrupted: Boolean = false,
 )
 
 sealed interface ChatLoadState {
@@ -79,6 +83,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private val cancelRequested = AtomicBoolean(false)
     private var generationJob: Job? = null
 
+    // Chat persistence (brief §7.1/§13): conversations survive closing the
+    // app and History reloads the model that produced them.
+    private var conversationId: String? = null
+    private var pendingRestore: List<ChatUiMessage>? = null
+
     /**
      * Cloud chat: the model runs on the user's own OpenAI-compatible server.
      * No weights are loaded on the phone; only chat text is exchanged
@@ -88,13 +97,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         stopGeneration()
         closeEngine()
         loadedFile = null
-        messages = emptyList()
+        pendingRestore = null
         loadState = ChatLoadState.Ready(
             modelDisplayName = modelId.ifBlank { "Server model" },
             contextUsed = 0,
             contextMax = 0,
             source = ChatSource.CLOUD,
         )
+        restoreForCurrentKey()
     }
 
     private var lastRequestedPath: File? = null
@@ -152,6 +162,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 loadedFile = path
                 container.loadGuard.markSuccess(path.absolutePath)
                 loadState = ChatLoadState.Ready(prepared.displayName, 0, prepared.contextMax)
+                restoreForCurrentKey()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnsupportedModelException) {
@@ -238,10 +249,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
                 val finalText = tok.decode(generatedIds.toIntArray())
+                val wasStopped = cancelRequested.get()
                 updateAssistantMessage(
                     placeholderIndex,
                     finalText.ifBlank { "(The model produced no text — it may have stopped immediately. Try a different prompt or generation settings.)" },
                     isStreaming = false,
+                    interrupted = wasStopped && finalText.isNotBlank(),
                 )
             } catch (e: CancellationException) {
                 finalizeAssistant(placeholderIndex)
@@ -254,6 +267,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 )
             } finally {
                 isGenerating = false
+                persistConversation()
             }
         }
     }
@@ -309,6 +323,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } finally {
                 isGenerating = false
+                persistConversation()
             }
         }
     }
@@ -317,8 +332,119 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         cancelRequested.set(true)
     }
 
+    // ---- Chat persistence API (brief §7.1) --------------------------------
+
+    /** All saved conversations, newest first. */
+    fun historyConversations(): List<Conversation> = container.conversations.list()
+
+    /** Deletes one conversation; returns it so the UI can offer Undo. */
+    fun deleteConversation(id: String): Conversation? = container.conversations.delete(id)
+
+    /** Restores a conversation deleted with [deleteConversation]. */
+    fun undoDeleteConversation(conversation: Conversation) = container.conversations.save(conversation)
+
+    /**
+     * Opens a saved conversation from History. If its model is already
+     * loaded, the conversation swaps in; otherwise the model reloads from the
+     * recorded path (brief §7.1 "reload the model"). Cloud conversations
+     * reopen without loading anything.
+     */
+    fun openConversation(id: String) {
+        val saved = container.conversations.find(id) ?: return
+        if (saved.messages.isEmpty()) return
+        conversationId = saved.id
+        val restored = saved.messages.map { m -> toUiMessage(m) }
+        val cloudModel = saved.modelPath?.takeIf { it.startsWith("cloud:") }?.removePrefix("cloud:")
+        stopGeneration()
+        closeEngine()
+        if (cloudModel != null) {
+            loadedFile = null
+            messages = restored
+            loadState = ChatLoadState.Ready(cloudModel, 0, 0, ChatSource.CLOUD)
+            return
+        }
+        val path = saved.modelPath?.let(::File)
+        if (path == null || !path.exists()) {
+            loadedFile = null
+            messages = emptyList()
+            pendingRestore = null
+            loadState = ChatLoadState.Error("The model for this chat is no longer on this phone.")
+            return
+        }
+        if (loadedFile?.absolutePath == path.absolutePath && loadState is ChatLoadState.Ready) {
+            messages = restored
+        } else {
+            pendingRestore = restored
+            loadModel(path)
+        }
+    }
+
+    private fun toUiMessage(m: StoredMessage): ChatUiMessage = ChatUiMessage(
+        role = if (m.role == "assistant") ChatRole.ASSISTANT else ChatRole.USER,
+        content = m.content,
+        isStreaming = false,
+        interrupted = m.interrupted,
+    )
+
+    /** Saves the current conversation atomically. Safe to call repeatedly. */
+    fun persistConversation() {
+        val key = modelKey() ?: return
+        val msgs = messages
+        if (msgs.isEmpty()) return
+        // A still-streaming message here means the app is leaving mid-
+        // generation: keep the partial text and mark it interrupted.
+        val finalized = msgs.toMutableList()
+        if (finalized.last().isStreaming) {
+            finalized[finalized.lastIndex] = finalized.last().copy(isStreaming = false, interrupted = true)
+            messages = finalized
+        }
+        val id = conversationId ?: java.util.UUID.randomUUID().toString().also { conversationId = it }
+        val firstUser = finalized.firstOrNull { it.role == ChatRole.USER }?.content.orEmpty()
+        val now = System.currentTimeMillis()
+        container.conversations.save(
+            Conversation(
+                id = id,
+                title = ConversationTitles.fromFirstMessage(firstUser),
+                modelPath = key,
+                createdAtMillis = now - 1,
+                updatedAtMillis = now,
+                messages = finalized.map { m -> StoredMessage(role = m.role.name.lowercase(), content = m.content, interrupted = m.interrupted) },
+            ),
+        )
+    }
+
+    private fun modelKey(): String? {
+        loadedFile?.absolutePath?.let { return it }
+        val ready = loadState as? ChatLoadState.Ready ?: return null
+        if (ready.source == ChatSource.CLOUD) return "cloud:${ready.modelDisplayName}"
+        return null
+    }
+
+    /**
+     * After a model becomes ready: put back the conversation that was opened
+     * from History, or pick up the most recent saved conversation for this
+     * model ("chats survive closing the app", brief §13).
+     */
+    private fun restoreForCurrentKey() {
+        val restore = pendingRestore
+        if (restore != null) {
+            messages = restore
+            pendingRestore = null
+            return
+        }
+        if (conversationId != null) return
+        val key = modelKey() ?: return
+        val existing = container.conversations.latestForModel(key) ?: return
+        if (existing.messages.isEmpty()) return
+        conversationId = existing.id
+        messages = existing.messages.map { m -> toUiMessage(m) }
+    }
+
     fun clearChat() {
         stopGeneration()
+        container.conversations.delete(conversationId.orEmpty())
+        conversationId = null
+        pendingRestore = null
         messages = emptyList()
         val ready = loadState as? ChatLoadState.Ready
         if (ready != null) {
@@ -327,11 +453,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun unload() {
+        persistConversation()
         stopGeneration()
         closeEngine()
         loadedFile = null
         messages = emptyList()
         loadState = ChatLoadState.Idle
+        conversationId = null
+        pendingRestore = null
     }
 
     private fun stopGeneration() {
@@ -352,11 +481,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         config = null
     }
 
-    private fun updateAssistantMessage(index: Int, content: String, isStreaming: Boolean) {
+    private fun updateAssistantMessage(index: Int, content: String, isStreaming: Boolean, interrupted: Boolean = false) {
         val current = messages
         if (index !in current.indices) return
         messages = current.toMutableList().apply {
-            this[index] = this[index].copy(content = content, isStreaming = isStreaming)
+            this[index] = this[index].copy(content = content, isStreaming = isStreaming, interrupted = interrupted)
         }
     }
 
@@ -418,6 +547,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     )
 
     override fun onCleared() {
+        persistConversation()
         stopGeneration()
         closeEngine()
         super.onCleared()

@@ -130,6 +130,10 @@ open class ConversationCore(private val dir: File) {
 
     fun find(id: String): Conversation? = list().firstOrNull { it.id == id }
 
+    /** The most recently updated conversation produced by this model path. */
+    fun latestForModel(modelPath: String): Conversation? =
+        list().filter { it.modelPath == modelPath }.maxByOrNull { it.updatedAtMillis }
+
     fun save(conversation: Conversation) {
         val file = File(dir, "${conversation.id}.json")
         val tmp = File(dir, "${conversation.id}.json.tmp")

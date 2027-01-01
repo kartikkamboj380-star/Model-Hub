@@ -23,12 +23,17 @@ jobs:
           cache: gradle
 
       - name: Install Android SDK packages
-        # GitHub ubuntu-latest runners preinstall the Android SDK + sdkmanager
-        # under $ANDROID_HOME; just add the packages this build needs.
+        # GitHub ubuntu-latest runners preinstall the Android SDK; sdkmanager
+        # may not be on PATH, so locate it explicitly under the SDK root.
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")"
+          echo "sdk_root=$SDK_ROOT"
+          echo "sdkmanager=$SDKMANAGER"
+          ls "$SDK_ROOT" || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew

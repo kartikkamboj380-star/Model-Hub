@@ -1,0 +1,123 @@
+package com.modelhub.app.ui.settings
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.modelhub.app.core.compat.DeviceProfile
+import com.modelhub.app.data.storage.AppSettingsData
+import com.modelhub.app.data.storage.ContextChoice
+import com.modelhub.app.di.AppContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class SettingsViewModel(private val container: AppContainer) : ViewModel() {
+
+    val settings: StateFlow<AppSettingsData> = container.settings.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettingsData())
+
+    var device by mutableStateOf<DeviceProfile?>(null)
+        private set
+
+    var tokenInput by mutableStateOf("")
+    var hasToken by mutableStateOf(container.tokenStore.hasToken())
+        private set
+
+    var notice by mutableStateOf<String?>(null)
+
+    var isDeletingAll by mutableStateOf(false)
+        private set
+
+    init {
+        refreshDevice()
+    }
+
+    fun refreshDevice() {
+        device = container.deviceProfile()
+    }
+
+    fun onTokenInputChange(value: String) {
+        tokenInput = value
+    }
+
+    fun saveToken() {
+        container.tokenStore.saveToken(tokenInput)
+        hasToken = container.tokenStore.hasToken()
+        tokenInput = ""
+        notice = if (hasToken) "Token saved securely on this device." else "Token cleared."
+    }
+
+    fun clearToken() {
+        container.tokenStore.clear()
+        hasToken = container.tokenStore.hasToken()
+        tokenInput = ""
+        notice = "Token cleared."
+    }
+
+    fun clearNotice() {
+        notice = null
+    }
+
+    fun setSystemPrompt(value: String) {
+        viewModelScope.launch { container.settings.setSystemPrompt(value) }
+    }
+
+    fun setTemperature(value: Float) {
+        viewModelScope.launch { container.settings.setTemperature(value) }
+    }
+
+    fun setTopP(value: Float) {
+        viewModelScope.launch { container.settings.setTopP(value) }
+    }
+
+    fun setTopK(value: Int) {
+        viewModelScope.launch { container.settings.setTopK(value) }
+    }
+
+    fun setMaxNewTokens(value: Int) {
+        viewModelScope.launch { container.settings.setMaxNewTokens(value) }
+    }
+
+    fun setContextChoice(value: ContextChoice) {
+        viewModelScope.launch { container.settings.setContextChoice(value) }
+    }
+
+    fun deleteAllModels() {
+        if (isDeletingAll) return
+        isDeletingAll = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    container.downloadRepository.deleteAll()
+                    // Also remove orphaned files (e.g. manually copied models).
+                    container.modelsDir.walkTopDown()
+                        .filter { it.isFile }
+                        .forEach { it.delete() }
+                }
+                notice = "All downloaded models were deleted."
+            } catch (e: Exception) {
+                notice = "Could not delete all models: ${e.message}"
+            } finally {
+                isDeletingAll = false
+                refreshDevice()
+            }
+        }
+    }
+
+    companion object {
+        fun factory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(SettingsViewModel::class.java))
+                return SettingsViewModel(container) as T
+            }
+        }
+    }
+}

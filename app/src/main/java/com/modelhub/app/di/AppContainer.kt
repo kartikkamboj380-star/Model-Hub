@@ -1,0 +1,32 @@
+package com.modelhub.app.di
+
+import android.content.Context
+import com.modelhub.app.core.compat.DeviceProfile
+import com.modelhub.app.data.device.DeviceInfoProvider
+import com.modelhub.app.data.download.DownloadRegistry
+import com.modelhub.app.data.download.DownloadRepository
+import com.modelhub.app.data.hf.HfApiClient
+import com.modelhub.app.data.hf.HfRepository
+import com.modelhub.app.data.storage.AppSettings
+import com.modelhub.app.data.storage.UserTokenStore
+import java.io.File
+
+/** Manual dependency container (no DI framework needed at this size). */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    val modelsDir: File = DeviceInfoProvider.modelsDir(appContext)
+
+    val tokenStore = UserTokenStore(appContext)
+    val settings = AppSettings(appContext)
+
+    private val hfClient = HfApiClient(tokenProvider = { tokenStore.getToken() })
+    val hfRepository = HfRepository(hfClient)
+
+    val downloadRegistry = DownloadRegistry(appContext)
+    val downloadRepository = DownloadRepository(appContext, downloadRegistry, modelsDir)
+
+    /** Refreshed on demand (free storage changes as downloads progress). */
+    fun deviceProfile(): DeviceProfile = DeviceInfoProvider.profile(appContext)
+}

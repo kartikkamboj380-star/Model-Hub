@@ -1,0 +1,175 @@
+package com.modelhub.app.data.download
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.modelhub.app.data.device.DeviceInfoProvider
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Owns the download lifecycle: enqueue (with storage pre-check), pause,
+ * resume, cancel/delete, and startup reconciliation with the files on disk.
+ */
+class DownloadRepository(
+    private val context: Context,
+    val registry: DownloadRegistry,
+    val modelsDir: File,
+) {
+    val records: StateFlow<List<DownloadRecord>> get() = registry.records
+
+    private val workManager: WorkManager get() = WorkManager.getInstance(context)
+
+    /**
+     * Starts (or returns the existing) download for [modelId]/[filename].
+     * Returns the record id. Throws [DownloadException] if storage is insufficient.
+     */
+    suspend fun enqueue(modelId: String, filename: String, url: String, expectedSizeBytes: Long?): String {
+        registry.findForFile(modelId, filename)?.let { existing ->
+            when (existing.status) {
+                DownloadStatus.COMPLETED, DownloadStatus.QUEUED, DownloadStatus.RUNNING -> return existing.id
+                DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
+                    // Resume on the same record (Range request continues the .part file).
+                    resume(existing.id)
+                    return existing.id
+                }
+            }
+        }
+
+        val expected = expectedSizeBytes ?: 0L
+        if (expected > 0) {
+            val needed = (expected * 1.10).toLong()
+            val profile = DeviceInfoProvider.profile(context)
+            if (profile.freeStorageBytes < needed) {
+                throw DownloadException(
+                    "Not enough free storage: this file needs about ${_format(needed)} free, " +
+                        "but only ${_format(profile.freeStorageBytes)} is available."
+                )
+            }
+        }
+
+        val id = UUID.randomUUID().toString().take(12)
+        val relativePath = "${sanitize(modelId)}/$filename"
+        val record = DownloadRecord(
+            id = id,
+            modelId = modelId,
+            filename = filename,
+            url = url,
+            totalBytes = expected,
+            downloadedBytes = 0L,
+            status = DownloadStatus.QUEUED,
+            createdAtMillis = System.currentTimeMillis(),
+            localRelativePath = relativePath,
+        )
+        registry.upsert(record)
+        schedule(record, ExistingWorkPolicy.REPLACE)
+        return id
+    }
+
+    suspend fun pause(recordId: String) {
+        val record = registry.findById(recordId) ?: return
+        val part = File(modelsDir, record.localRelativePath + ".part")
+        registry.update(recordId) {
+            it.copy(status = DownloadStatus.PAUSED, downloadedBytes = if (part.exists()) part.length() else it.downloadedBytes)
+        }
+        workManager.cancelUniqueWork(DownloadWorker.uniqueWorkName(recordId))
+    }
+
+    suspend fun resume(recordId: String) {
+        val record = registry.findById(recordId) ?: return
+        if (record.status == DownloadStatus.COMPLETED) return
+        registry.update(recordId) { it.copy(status = DownloadStatus.QUEUED, errorMessage = null) }
+        val refreshed = registry.findById(recordId) ?: record
+        schedule(refreshed, ExistingWorkPolicy.REPLACE)
+    }
+
+    /** Cancels and removes the record and its files (.part and final). */
+    suspend fun delete(recordId: String) {
+        val record = registry.findById(recordId) ?: return
+        workManager.cancelUniqueWork(DownloadWorker.uniqueWorkName(recordId))
+        registry.remove(recordId)
+        File(modelsDir, record.localRelativePath).delete()
+        File(modelsDir, record.localRelativePath + ".part").delete()
+    }
+
+    suspend fun deleteAll() {
+        registry.records.value.map { it.id }.forEach { delete(it) }
+    }
+
+    /**
+     * Reconciles registry state with disk at app start:
+     *  - RUNNING/QUEUED records become PAUSED (work was interrupted by process death)
+     *  - COMPLETED records whose file vanished become FAILED
+     *  - downloadedBytes refreshed from .part sizes
+     */
+    suspend fun reconcile() {
+        registry.load()
+        for (record in registry.records.value.toList()) {
+            val finalFile = File(modelsDir, record.localRelativePath)
+            val partFile = File(modelsDir, record.localRelativePath + ".part")
+            when (record.status) {
+                DownloadStatus.COMPLETED -> {
+                    if (!finalFile.exists()) {
+                        registry.update(record.id) {
+                            it.copy(status = DownloadStatus.FAILED, errorMessage = "The downloaded file is missing from storage.")
+                        }
+                    }
+                }
+                DownloadStatus.QUEUED, DownloadStatus.RUNNING -> {
+                    registry.update(record.id) {
+                        it.copy(
+                            status = DownloadStatus.PAUSED,
+                            downloadedBytes = if (partFile.exists()) partFile.length() else 0L,
+                        )
+                    }
+                }
+                DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
+                    if (partFile.exists()) {
+                        registry.update(record.id) { it.copy(downloadedBytes = partFile.length()) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun schedule(record: DownloadRecord, policy: ExistingWorkPolicy) {
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(workDataOf(DownloadWorker.KEY_RECORD_ID to record.id))
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+            .addTag("model-download")
+            .build()
+        workManager.enqueueUniqueWork(DownloadWorker.uniqueWorkName(record.id), policy, request)
+    }
+
+    private fun _format(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val units = arrayOf("KiB", "MiB", "GiB")
+        var value = bytes.toDouble()
+        var unit = "B"
+        for (u in units) {
+            value /= 1024.0
+            unit = u
+            if (value < 1024.0) break
+        }
+        return String.format("%.1f %s", value, unit)
+    }
+
+    companion object {
+        fun sanitize(modelId: String): String =
+            modelId.replace('/', '__').replace(Regex("[^A-Za-z0-9._-]"), "_")
+    }
+}
+
+class DownloadException(message: String) : Exception(message)

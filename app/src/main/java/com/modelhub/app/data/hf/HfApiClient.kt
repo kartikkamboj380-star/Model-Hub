@@ -1,0 +1,183 @@
+package com.modelhub.app.data.hf
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+/**
+ * Minimal Hugging Face Hub REST client using only [HttpURLConnection]
+ * (no third-party HTTP/JSON dependencies).
+ *
+ * Endpoints used:
+ *  - GET https://huggingface.co/api/models?...                 (search/list)
+ *  - GET https://huggingface.co/api/models/{id}?blobs=true     (detail + file sizes)
+ *  - GET https://huggingface.co/{id}/resolve/main/{file}       (file download)
+ *
+ * An optional personal access token (entered by the user in Settings,
+ * stored encrypted on-device) is sent as `Authorization: Bearer …`.
+ * Pagination follows the `Link: <url>; rel="next"` response header.
+ */
+class HfApiClient(
+    private val tokenProvider: () -> String?,
+) {
+    data class SearchPage(
+        val models: List<HfModelSummary>,
+        val nextCursorUrl: String?,
+    )
+
+    suspend fun searchModels(
+        query: String,
+        pipelineTag: String?,
+        sort: String,
+        limit: Int = 24,
+        cursorUrl: String? = null,
+    ): SearchPage = withContext(Dispatchers.IO) {
+        val url = cursorUrl ?: buildString {
+            append("$BASE/api/models")
+            val params = ArrayList<Pair<String, String>>()
+            if (query.isNotBlank()) params.add("search" to query)
+            if (!pipelineTag.isNullOrBlank()) params.add("pipeline_tag" to pipelineTag)
+            params.add("sort" to sort)
+            params.add("direction" to "-1")
+            params.add("limit" to limit.toString())
+            appendParams(params)
+        }
+        val (body, headers) = getJson(url)
+        val arr = try {
+            JSONArray(body)
+        } catch (e: Exception) {
+            throw HfException.Parse("model list was not a JSON array")
+        }
+        val models = (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let { parseModelSummary(it) }
+        }
+        SearchPage(models, parseNextLink(headers["Link"]))
+    }
+
+    suspend fun getModelDetail(modelId: String): HfModelDetail = withContext(Dispatchers.IO) {
+        val url = "$BASE/api/models/${encodePath(modelId)}?blobs=true"
+        val (body, _) = getJson(url, notFoundId = modelId)
+        val json = try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw HfException.Parse("model detail was not a JSON object")
+        }
+        parseModelDetail(json)
+    }
+
+    /** Public download URL for a repo file (token, if any, is added at request time). */
+    fun resolveUrl(modelId: String, filename: String): String =
+        "$BASE/${encodePath(modelId)}/resolve/main/${encodePath(filename)}"
+
+    /**
+     * Opens a connection for a (possibly resumed) file download.
+     * Caller owns the connection and must disconnect it.
+     */
+    fun openDownloadConnection(url: String, resumeFromBytes: Long): HttpURLConnection {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 30_000
+            readTimeout = 120_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let {
+                setRequestProperty("Authorization", "Bearer $it")
+            }
+            if (resumeFromBytes > 0) {
+                setRequestProperty("Range", "bytes=$resumeFromBytes-")
+            }
+        }
+        return conn
+    }
+
+    private fun getJson(url: String, notFoundId: String? = null): Pair<String, Map<String, String>> {
+        val conn = try {
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", USER_AGENT)
+                tokenProvider()?.takeIf { it.isNotBlank() }?.let {
+                    setRequestProperty("Authorization", "Bearer $it")
+                }
+            }
+        } catch (e: IOException) {
+            throw HfException.Network(e)
+        }
+        try {
+            val code = conn.responseCode
+            val headers = conn.headerFields.entries.associate { (k, v) ->
+                (k ?: "").lowercase() to (v?.firstOrNull() ?: "")
+            }
+            if (code !in 200..299) {
+                throw mapHttpError(code, conn, notFoundId)
+            }
+            val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            return body to headers
+        } catch (e: HfException) {
+            throw e
+        } catch (e: IOException) {
+            throw HfException.Network(e)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun mapHttpError(code: Int, conn: HttpURLConnection, notFoundId: String?): HfException {
+        val serverMessage = try {
+            conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText(1024) }
+                ?.let { JSONObject(it).optString("error").ifBlank { null } }
+        } catch (e: Exception) {
+            null
+        }
+        return when (code) {
+            401 -> HfException.Unauthorized()
+            403 -> HfException.Forbidden()
+            404 -> HfException.NotFound(notFoundId ?: "unknown")
+            429 -> {
+                val retry = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                HfException.RateLimited(retry)
+            }
+            else -> HfException.Http(code, serverMessage)
+        }
+    }
+
+    private fun parseNextLink(linkHeader: String?): String? {
+        if (linkHeader.isNullOrBlank()) return null
+        // Format: <https://...?p=1&limit=24>; rel="next", <...>; rel="prev"
+        return linkHeader.split(',').firstOrNull { it.contains("rel=\"next\"") }
+            ?.substringAfter('<')?.substringBefore('>')
+    }
+
+    private fun StringBuilder.appendParams(params: List<Pair<String, String>>) {
+        if (params.isEmpty()) return
+        append('?')
+        params.forEachIndexed { i, (k, v) ->
+            if (i > 0) append('&')
+            append(URLEncoder.encode(k, "UTF-8"))
+            append('=')
+            append(URLEncoder.encode(v, "UTF-8"))
+        }
+    }
+
+    companion object {
+        const val BASE = "https://huggingface.co"
+        const val USER_AGENT = "ModelHub/1.0 (Android; Jetpack Compose)"
+
+        /** Encodes each path segment; model ids are [A-Za-z0-9._-/] in practice. */
+        fun encodePath(path: String): String =
+            path.split('/').joinToString("/") { segment ->
+                URLEncoder.encode(segment, "UTF-8")
+                    .replace("+", "%20")
+                    .replace("%7E", "~")
+            }
+    }
+}

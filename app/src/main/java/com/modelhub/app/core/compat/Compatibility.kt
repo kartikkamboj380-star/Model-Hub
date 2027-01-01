@@ -44,7 +44,10 @@ data class CompatibilityResult(
     val neededStorageBytes: Long?,
     val storageOk: Boolean,
     val reasons: List<String>,
-)
+) {
+    /** All reasons joined into one human-readable explanation for the UI. */
+    val message: String get() = reasons.joinToString(" ")
+}
 
 /**
  * Rule-based compatibility estimate.

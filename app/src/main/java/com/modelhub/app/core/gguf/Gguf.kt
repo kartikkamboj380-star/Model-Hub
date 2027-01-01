@@ -115,6 +115,8 @@ data class GgufHeaderInfo(
     val blockCount: Int?,
     val headCount: Int?,
     val headCountKv: Int?,
+    val keyLength: Int?,
+    val valueLength: Int?,
     val paramCount: Long,
     val vocabSize: Int?,
 )
@@ -149,6 +151,8 @@ class GgufFile(
             blockCount = aInt("block_count"),
             headCount = heads,
             headCountKv = aInt("attention.head_count_kv") ?: heads,
+            keyLength = aInt("attention.key_length"),
+            valueLength = aInt("attention.value_length"),
             paramCount = tensors.sumOf { it.numElements },
             vocabSize = aInt("vocab_size"),
         )
@@ -162,6 +166,20 @@ class GgufFile(
  */
 object GgufParser {
     private const val MAGIC = 0x46554747 // "GGUF" little-endian
+
+    /**
+     * Parses just the header of [file] by mapping its first window.
+     * Real model headers (including vocabularies) are far below the cap.
+     */
+    fun parseFile(file: File, maxHeaderBytes: Long = 256L * 1024 * 1024): GgufFile {
+        val size = file.length()
+        if (size <= 0) throw GgufParseException("File ${file.name} is empty")
+        FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.READ).use { ch ->
+            val len = minOf(size, maxHeaderBytes)
+            val mapped = ch.map(FileChannel.MapMode.READ_ONLY, 0, len)
+            return parse(mapped)
+        }
+    }
     private const val MAX_STRING_LENGTH = 1024L * 1024 * 1024
     private const val MAX_ARRAY_ELEMENTS = 1024L * 1024 * 1024
     private const val MAX_TENSORS = 10_000_000L

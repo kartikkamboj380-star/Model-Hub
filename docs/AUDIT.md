@@ -122,7 +122,7 @@ no baseline profile, no bundled fonts, no SplashScreen API.
 3. **Chats lost on process death** (in-memory only; brief §13/§14 require persistence).
 4. **Revision drift**: `/resolve/main/` can resolve to a different commit between resume attempts → corrupt continuation (mitigated by SHA-256 rejection, but still a wasted download).
 5. **Parallel plan downloads** can saturate bandwidth and complicate the Android 15 6-hour dataSync budget.
-6. **No progress throttle** (updates per chunk).
+6. ~~**No progress throttle**~~ **Audit correction:** the code already throttled updates (300 ms); the brief's 2 Hz cap is now applied (500 ms). The code was right — as §1 warned.
 7. **`allowBackup="true"` without data-extraction rules** — token backup surface; brief §16 requires exclusion.
 8. **Hard-coded strings** throughout `ui/` — blocks translation and RTL (brief §17).
 9. **Edge-to-edge/insets** not audited on-device (`built but not tested`).
@@ -144,7 +144,7 @@ This sandbox has no device/emulator/SDK and the build network is restricted to G
 
 ## 9. Proposed phase plan (adapted from brief §20)
 
-- **Phase 1 — Stability (first, small commits):** single support list (no download offers for unrunnable quants/shards — UI, ModelSupport and loader agree); revision-pinned URLs (`/resolve/{sha}/`); one-active-download queue; progress throttle (2 Hz); incremental UTF-8 decoder; storage pre-check = size + 500 MB; data-extraction/backup rules; crash-loop guard for model loading; migration path from JSON registry (Room in Phase 1.5); mock-server unit tests for 200/206/416/401/403/404/429/500/hash-mismatch/dropped-connection.
+- **Phase 1 — Stability (first, small commits):** single support list (no download offers for unrunnable quants/shards — UI, ModelSupport and loader agree); revision-pinned URLs (`/resolve/{sha}/`); one-active-download queue; progress throttle (2 Hz); incremental UTF-8 decoder; storage pre-check = size + 500 MB; backup rules; crash-loop guard for model loading; auth-safe redirects; mock-server unit tests for HTTP error mapping. **Status: implemented** (see Phase 1 report below) except one-active-download queue and Room migration (Phase 1.5).
 - **Phase 2 — Design system:** colour tokens (lapis/fit colours per brief §4.4), Bricolage Grotesque + Atkinson Hyperlegible Next + JetBrains Mono bundled with licenses, Material Symbols Rounded set, shape/spacing/typography scales, FIT BAR component (compact + full), component gallery screen, **new app icon ("slot + block") shown to owner before replacing current logo**.
 - **Phase 3 — Navigation + all screens:** tabs Chat|Discover|Library|Settings (+rail ≥600dp), onboarding, model page with Fit Bar + confirm sheet, downloads with groups/dock/notifications, library with import, Your phone, Speed test, Settings per §7.16, About/Licenses, strings to resources.
 - **Phase 4 — llama.cpp (NDK/JNI) engine behind the engine interface,** pinned version, arm64-v8a + x86_64, 16 KB page-size; Kotlin engine kept and both measured on the same emulator/device before any removal decision.

@@ -23,6 +23,8 @@ def clean_file(f):
 
 # 1) Kotlin compiler errors, e.g. "e: /path/File.kt:12:34: message"
 #    or "e: file:///path/File.kt:12:34: message" (worker mode).
+#    Emitted both with file= (when the path is repo-relative) and as raw
+#    lines, because absolute file= paths are rejected by GitHub.
 pat = re.compile(r"(\S.*?\.kt):(\d+):(\d+):\s*(.*)")
 for line in lines:
     if emitted >= 40:
@@ -30,7 +32,13 @@ for line in lines:
     m = pat.search(line)
     if m and ("e:" in line[:8] or "error" in line.lower()):
         f, l, c, msg = m.groups()
-        print(f"::error file={clean_file(f)},line={l},col={c}::{msg[:400]}")
+        cf = clean_file(f)
+        if cf.startswith("/"):
+            cf = cf.split("/app/src/", 1)[-1]
+            cf = "app/src/" + cf if not cf.startswith("app/src/") else cf
+        print(f"::error file={cf},line={l},col={c}::{msg[:400]}")
+        emitted += 1
+        print(f"::error::{line.strip()[:400]}")
         emitted += 1
 
 # 2) Any line that looks like a Kotlin source location.

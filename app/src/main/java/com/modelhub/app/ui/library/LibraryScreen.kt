@@ -156,7 +156,7 @@ private fun LibraryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoPill("GGUF")
                 model.scanned.header?.architecture?.let { InfoPill(it) }
-                if (Regex("\\d{5}-of-\\d{5}").containsMatchIn(model.scanned.filename)) {
+                if (Regex("\\d{5}-of-\\d{5}").containsMatchIn(model.scanned.file.name)) {
                     InfoPill("Shard of multi-file weights")
                 }
                 model.compat?.let { result ->

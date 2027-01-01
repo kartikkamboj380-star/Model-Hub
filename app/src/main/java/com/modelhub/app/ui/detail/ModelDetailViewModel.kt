@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.core.compat.CompatibilityResult
 import com.modelhub.app.core.compat.DeviceProfile
-import com.modelhub.app.core.compat.sizeInfoFromFileSize
 import com.modelhub.app.core.formats.ModelPlan
 import com.modelhub.app.core.formats.ModelSupport
 import com.modelhub.app.data.cloud.CloudEndpointStore
@@ -62,7 +61,7 @@ class ModelDetailViewModel(
                 val plan = ModelSupport.analyze(detail)
                 val device = deviceProfileProvider?.invoke()
                 val compat = if (plan.primaryFilename != null && device != null) {
-                    CompatibilityEngine.evaluate(device, sizeInfoFromFileSize(plan.requiredBytes, plan.quantLabel))
+                    CompatibilityEngine.evaluate(device, CompatibilityEngine.sizeInfoFromFileSize(plan.requiredBytes, plan.quantLabel))
                 } else {
                     null
                 }

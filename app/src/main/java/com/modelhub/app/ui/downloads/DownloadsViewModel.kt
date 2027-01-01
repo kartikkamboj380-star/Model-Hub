@@ -51,15 +51,6 @@ class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel
             repository.deleteGroup(groupId)
         }
     }
-}
-
-data class DownloadGroupUi(
-    val groupId: String?,
-    val modelId: String,
-    val displayName: String,
-    val state: GroupProgress.GroupState,
-    val records: List<DownloadRecord>,
-)
 
     companion object {
         fun factory(repository: DownloadRepository): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -71,3 +62,11 @@ data class DownloadGroupUi(
         }
     }
 }
+
+data class DownloadGroupUi(
+    val groupId: String?,
+    val modelId: String,
+    val displayName: String,
+    val state: GroupProgress.GroupState,
+    val records: List<DownloadRecord>,
+)

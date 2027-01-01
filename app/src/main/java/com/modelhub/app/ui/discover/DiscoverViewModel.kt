@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.modelhub.app.core.compat.CompatLevel
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.core.compat.DeviceProfile
-import com.modelhub.app.core.compat.sizeInfoFromFileSize
 import com.modelhub.app.core.formats.ModelSupport
 import com.modelhub.app.data.hf.HfModelSummary
 import com.modelhub.app.data.hf.HfRepository
@@ -195,7 +194,7 @@ class DiscoverViewModel(
                         if (plan.support != com.modelhub.app.core.formats.SupportLevel.SUPPORTED_LOCALLY) continue
                         val bytes = plan.requiredBytes
                         if (bytes <= 0) continue
-                        val compat = CompatibilityEngine.evaluate(device, sizeInfoFromFileSize(bytes, plan.quantLabel))
+                        val compat = CompatibilityEngine.evaluate(device, CompatibilityEngine.sizeInfoFromFileSize(bytes, plan.quantLabel))
                         val level = when {
                             compat.level == com.modelhub.app.core.compat.CompatLevel.RECOMMENDED ||
                                 compat.level == com.modelhub.app.core.compat.CompatLevel.RUNNABLE -> compat.level

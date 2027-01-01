@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
+import com.modelhub.app.ui.components.FitBarFull
 import com.modelhub.app.core.formats.FileRole
 import com.modelhub.app.core.formats.ModelPlan
 import com.modelhub.app.core.formats.SupportLevel
@@ -51,7 +52,6 @@ import com.modelhub.app.data.download.DownloadStatus
 import com.modelhub.app.data.download.GroupProgress
 import com.modelhub.app.data.hf.HfFileInfo
 import com.modelhub.app.di.AppContainer
-import com.modelhub.app.ui.CompatChip
 import com.modelhub.app.ui.InlineError
 import com.modelhub.app.ui.InfoPill
 import com.modelhub.app.ui.ModelMonogram
@@ -187,19 +187,10 @@ fun ModelDetailScreen(
                                     modifier = Modifier.padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        CompatChip(assessment.level, assessment.storageOk)
-                                        assessment.estimatedPeakBytes?.let {
-                                            Text(
-                                                "Est. peak RAM ${CompatibilityEngine.formatBytes(it)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
+                                    FitBarFull(
+                                        estimatedPeakBytes = assessment.estimatedPeakBytes,
+                                        deviceRamBytes = state.device?.totalRamBytes ?: 0L,
+                                    )
                                     Text(
                                         assessment.message,
                                         style = MaterialTheme.typography.bodySmall,
@@ -258,7 +249,7 @@ fun ModelDetailScreen(
                                         val tooBig = state.compat?.level == com.modelhub.app.core.compat.CompatLevel.TOO_LARGE
                                         Button(
                                             onClick = {
-                                                if (tooBig) confirmNonRunnable = true else viewModel.downloadPlan()
+                                                confirmNonRunnable = true
                                             },
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
@@ -411,26 +402,71 @@ fun ModelDetailScreen(
     }
 
     if (confirmNonRunnable) {
-        AlertDialog(
-            onDismissRequest = { confirmNonRunnable = false },
-            title = { Text("Download a model that barely fits?") },
-            text = {
-                Text(
-                    "This version barely fits or doesn't fit your phone's memory. You can download it anyway, " +
-                        "but it may be slow or fail to load. " +
-                        (if (state.plan?.cloudCapable == true) "You could also run it through your own OpenAI-compatible server." else ""),
-                )
+        DownloadConfirmSheet(
+            state = state,
+            onConfirm = {
+                confirmNonRunnable = false
+                viewModel.downloadPlan()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmNonRunnable = false
-                    viewModel.downloadPlan()
-                }) { Text("Download anyway") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmNonRunnable = false }) { Text("Cancel") }
-            },
+            onDismiss = { confirmNonRunnable = false },
         )
+    }
+}
+
+/**
+ * Download confirm sheet (brief §7.9): one plain sentence + the FIT BAR.
+ * Shown for every download, not just tight fits.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadConfirmSheet(
+    state: ModelDetailUiState,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val compat = state.compat
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Download this model?", style = MaterialTheme.typography.titleLarge)
+            val need = compat?.estimatedPeakBytes?.let { CompatibilityEngine.formatBytes(it) }
+            val have = state.device?.let { CompatibilityEngine.formatBytes(it.totalRamBytes) }
+            Text(
+                if (need != null && have != null) {
+                    "This downloads about ${CompatibilityEngine.formatBytes(state.plan?.requiredBytes ?: 0L)} to this phone and needs about $need of your $have to run."
+                } else {
+                    "This downloads about ${CompatibilityEngine.formatBytes(state.plan?.requiredBytes ?: 0L)} to this phone."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            FitBarFull(
+                estimatedPeakBytes = compat?.estimatedPeakBytes,
+                deviceRamBytes = state.device?.totalRamBytes ?: 0L,
+            )
+            if (compat?.level == com.modelhub.app.core.compat.CompatLevel.TOO_LARGE) {
+                Text(
+                    "This model is too big for this phone. It may be slow or fail to load. Consider a smaller quantization.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (compat != null && !compat.storageOk) {
+                Text(
+                    "Not enough free storage for this download right now.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onConfirm, modifier = Modifier.weight(1f)) { Text("Download") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 

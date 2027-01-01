@@ -1,6 +1,7 @@
 package com.modelhub.app.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -42,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.modelhub.app.core.prompts.PromptTemplate
+import com.modelhub.app.core.prompts.PromptTemplateId
+import com.modelhub.app.core.prompts.PromptTemplates
 import com.modelhub.app.data.chat.Conversation
 import com.modelhub.app.data.chat.ConversationGroups
 import com.modelhub.app.ui.ModelMonogram
@@ -69,6 +77,7 @@ fun ChatScreen(
 ) {
     var input by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+    var showPromptHelper by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val loadState = viewModel.loadState
@@ -146,6 +155,15 @@ fun ChatScreen(
                     }
                 },
                 onDismiss = { showHistory = false },
+            )
+        }
+        if (showPromptHelper) {
+            PromptHelperSheet(
+                onUse = { prompt ->
+                    showPromptHelper = false
+                    input = prompt
+                },
+                onDismiss = { showPromptHelper = false },
             )
         }
         Column(
@@ -246,6 +264,9 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            IconButton(onClick = { showPromptHelper = true }) {
+                                Icon(Icons.Filled.EditNote, contentDescription = "Prompt helper")
+                            }
                             OutlinedTextField(
                                 value = input,
                                 onValueChange = { input = it },
@@ -349,6 +370,111 @@ private fun MessageBubble(message: ChatUiMessage) {
     }
 }
 
+
+/**
+ * Prompt helper (brief section 7.4): eight task templates. Fill the fields,
+ * see exactly what will be sent, then put it into the chat box. Optional
+ * fields stay blank without blocking.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PromptHelperSheet(
+    onUse: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember { mutableStateOf<PromptTemplate?>(null) }
+    var values by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        val template = selected
+        if (template == null) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Text("What do you want to do?", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn {
+                    PromptTemplates.all.forEach { t ->
+                        item(key = t.id.name) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selected = t },
+                                ) {
+                                    Text(t.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        t.fields.joinToString(", ") { it.label } +
+                                            (if (t.fields.any { it.optional }) " (optional fields skipped)" else ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(onClick = { selected = null; values = emptyMap() }) { Text("All templates") }
+                Text(template.title, style = MaterialTheme.typography.titleLarge)
+                template.fields.forEach { field ->
+                    OutlinedTextField(
+                        value = values[field.key] ?: "",
+                        onValueChange = { values = values + (field.key to it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(field.label + if (field.optional) " (optional)" else "") },
+                        placeholder = { Text(field.hint) },
+                        minLines = if (field.key == "text" || field.key == "points" || field.key == "code") 3 else 1,
+                    )
+                }
+                val built = runCatching { PromptTemplates.build(template.id, values) }.getOrNull()
+                if (built == null) {
+                    val missing = template.fields.filter { !it.optional && values[it.key].isNullOrBlank() }
+                    Text(
+                        "Fill in: " + missing.joinToString(", ") { it.label },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        "This is what will be sent:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            built,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    Button(onClick = { onUse(built) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Use this prompt")
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
 
 /**
  * Chat history (brief section 7.1): all saved conversations grouped into

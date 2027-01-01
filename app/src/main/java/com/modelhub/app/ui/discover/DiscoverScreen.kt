@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
@@ -30,9 +31,12 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ModalBottomSheetItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.data.hf.HfModelSummary
+import com.modelhub.app.core.compat.CompatibilityEngine
+import com.modelhub.app.ui.discover.DiscoverViewModel.FitFilter
 import com.modelhub.app.data.hf.HfRepository
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.InfoPill
@@ -76,6 +82,8 @@ fun DiscoverScreen(
     onOpenModel: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showFilters by remember { mutableStateOf(false) }
+    val filtersActive = state.fitFilter != FitFilter.ANY || state.maxSizeBytes != null
 
     Scaffold(
         topBar = {}
@@ -150,6 +158,18 @@ fun DiscoverScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
+                AssistChip(
+                    onClick = { showFilters = true },
+                    label = { Text(if (filtersActive) "Filters · on" else "Filters") },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+                Spacer(Modifier.width(8.dp))
                 SortMenu(
                     current = state.sort,
                     onSelect = viewModel::onSortChange,
@@ -294,9 +314,77 @@ fun DiscoverScreen(
             }
         }
     }
+    if (showFilters) {
+
+        FiltersSheet(
+            currentFit = state.fitFilter,
+            currentMaxBytes = state.maxSizeBytes,
+            onFit = { viewModel.onFitFilterChange(it) },
+            onMaxBytes = { viewModel.onMaxSizeChange(it) },
+            onDismiss = { showFilters = false },
+        )
+    }
 }
 
+
+/**
+ * Filters sheet (brief section 7.3). Fit and size filters apply to the
+ * "for this phone" recommendations, where every item has a real size from
+ * Hugging Face; plain search results are checked on the model page.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FiltersSheet(
+    currentFit: FitFilter,
+    currentMaxBytes: Long?,
+    onFit: (FitFilter) -> Unit,
+    onMaxBytes: (Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Text("Filters", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            Text("Does it run on this phone?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FitFilter.entries.forEach { option ->
+                    FilterChip(
+                        selected = currentFit == option,
+                        onClick = { onFit(option) },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Biggest file I'll download", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    null to "Any",
+                    1L * 1024 * 1024 * 1024 to "1 GB",
+                    2L * 1024 * 1024 * 1024 to "2 GB",
+                    4L * 1024 * 1024 * 1024 to "4 GB",
+                ).forEach { (bytes, label) ->
+                    FilterChip(
+                        selected = currentMaxBytes == bytes,
+                        onClick = { onMaxBytes(bytes) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "These filters apply to the "for this phone" list below, where every model has a real file size. " +
+                    "Search results are checked on the model page.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
 @Composable
 private fun SortMenu(current: HfRepository.Sort, onSelect: (HfRepository.Sort) -> Unit) {
     var expanded by remember { mutableStateOf(false) }

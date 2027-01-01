@@ -34,6 +34,13 @@ data class RecommendationItem(
     val totalBytes: Long? = null,
 )
 
+/** Filters sheet choices (brief section 7.3). Fit applies where size is known. */
+enum class FitFilter(val label: String) {
+    ANY("Any model"),
+    RUNS_WELL("Runs well only"),
+    INCLUDES_TIGHT("Well or tight"),
+}
+
 data class DiscoverUiState(
     val query: String = "",
     val mode: HfRepository.SearchMode = HfRepository.SearchMode.All,
@@ -48,12 +55,16 @@ data class DiscoverUiState(
     val recommendations: List<RecommendationItem> = emptyList(),
     val recommendationsLoading: Boolean = true,
     val device: DeviceProfile? = null,
+    val fitFilter: FitFilter = FitFilter.ANY,
+    val maxSizeBytes: Long? = null,
 )
 
 class DiscoverViewModel(
     private val repository: HfRepository,
     private val container: AppContainer?,
 ) : ViewModel() {
+
+    private var recommendationsRaw: List<RecommendationItem> = emptyList()
 
     private val _state = MutableStateFlow(DiscoverUiState())
     val state: StateFlow<DiscoverUiState> = _state.asStateFlow()
@@ -86,6 +97,36 @@ class DiscoverViewModel(
     fun onModeChange(mode: HfRepository.SearchMode) {
         _state.value = _state.value.copy(mode = mode)
         refresh()
+    }
+
+    fun onFitFilterChange(filter: FitFilter) {
+        _state.value = _state.value.copy(
+            fitFilter = filter,
+            recommendations = applyRecommendationFilters(recommendationsRaw),
+        )
+    }
+
+    fun onMaxSizeChange(maxBytes: Long?) {
+        _state.value = _state.value.copy(
+            maxSizeBytes = maxBytes,
+            recommendations = applyRecommendationFilters(recommendationsRaw),
+        )
+    }
+
+    /** Fit/size filters apply to the "for this phone" list (sizes known here). */
+    private fun applyRecommendationFilters(items: List<RecommendationItem>): List<RecommendationItem> {
+        val fit = _state.value.fitFilter
+        val maxBytes = _state.value.maxSizeBytes
+        return items.filter { item ->
+            val fitOk = when (fit) {
+                FitFilter.ANY -> true
+                FitFilter.RUNS_WELL -> item.fitLevel == com.modelhub.app.core.compat.CompatLevel.RECOMMENDED
+                FitFilter.INCLUDES_TIGHT -> item.fitLevel == com.modelhub.app.core.compat.CompatLevel.RECOMMENDED ||
+                    item.fitLevel == com.modelhub.app.core.compat.CompatLevel.TIGHT
+            }
+            val sizeOk = maxBytes == null || item.totalBytes == null || item.totalBytes <= maxBytes
+            fitOk && sizeOk
+        }
     }
 
     fun onSortChange(sort: HfRepository.Sort) {
@@ -213,7 +254,11 @@ class DiscoverViewModel(
                         // A single candidate failing must not break the section.
                     }
                 }
-                _state.value = _state.value.copy(recommendations = items, recommendationsLoading = false)
+                recommendationsRaw = items
+                _state.value = _state.value.copy(
+                    recommendations = applyRecommendationFilters(items),
+                    recommendationsLoading = false,
+                )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(recommendationsLoading = false)
             }

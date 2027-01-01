@@ -53,6 +53,18 @@ class JSONObject() {
         is Double -> v.toLong()
         else -> default
     }
+    fun optDouble(key: String, default: Double = Double.NaN): Double = when (val v = map[key]) {
+        null -> default
+        is Number -> v.toDouble()
+        else -> v.toString().toDoubleOrNull() ?: default
+    }
+
+    fun optInt(key: String, default: Int = 0): Int = when (val v = map[key]) {
+        null -> default
+        is Number -> v.toInt()
+        else -> v.toString().toIntOrNull() ?: default
+    }
+
     fun optBoolean(key: String, default: Boolean = false): Boolean = when (val v = map[key]) {
         is Boolean -> v
         else -> default

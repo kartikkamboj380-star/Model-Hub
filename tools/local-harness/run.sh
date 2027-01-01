@@ -12,11 +12,17 @@ KOTLINC=${KOTLINC:-$HOME/tools/kc/node_modules/kotlin-compiler/bin/kotlinc}
 OUT=$HERE/out
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-SRC=$(find $REPO/app/src/main/java/com/modelhub/app/core -name '*.kt')
-SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/hf/HfModels.kt"
-SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadRecord.kt"
-SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadVerification.kt"
-SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/core/tokenizer/Utf8.kt"
+# Pure-Kotlin app sources (no Android imports).
+SOURCES="
+$REPO/app/src/main/java/com/modelhub/app/core
+$REPO/app/src/main/java/com/modelhub/app/data/hf/HfModels.kt
+$REPO/app/src/main/java/com/modelhub/app/data/download/DownloadRecord.kt
+$REPO/app/src/main/java/com/modelhub/app/data/download/DownloadVerification.kt
+$REPO/app/src/main/java/com/modelhub/app/data/chat/ConversationStore.kt
+$REPO/app/src/main/java/com/modelhub/app/data/speed/SpeedTest.kt
+"
+SRC=""
+for s in $SOURCES; do SRC="$SRC $s"; done
 TESTS=$(find $REPO/app/src/test/java -name '*.kt' ! -name '*MockServerTest.kt')
 STUBS=$(find $HERE/stub -name '*.kt')
 

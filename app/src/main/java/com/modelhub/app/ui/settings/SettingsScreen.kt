@@ -116,6 +116,50 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 OutlinedButton(onClick = { viewModel.clearToken() }) { Text("Remove token") }
             }
 
+            SectionTitle("Cloud server (optional)")
+            Text(
+                "Model Hub runs models on this phone. If you also run an OpenAI-compatible server " +
+                    "(llama.cpp server, LM Studio, vLLM, OpenAI, …), you can chat with models served there. " +
+                    "The base URL and API key are stored encrypted and sent only to that server — " +
+                    "remember that when using cloud chat, your messages leave this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (viewModel.cloudEndpoint != null) {
+                Text(
+                    "Configured: ${viewModel.cloudEndpoint!!.baseUrl}" +
+                        (viewModel.cloudEndpoint!!.model?.let { " (default model: $it)" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            OutlinedTextField(
+                value = viewModel.cloudUrlInput,
+                onValueChange = { viewModel.cloudUrlInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Base URL (including /v1)") },
+                placeholder = { Text("http://192.168.1.10:8080/v1") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = viewModel.cloudKeyInput,
+                onValueChange = { viewModel.cloudKeyInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("API key (if required)") },
+                placeholder = { Text("sk-…") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = viewModel.cloudModelInput,
+                onValueChange = { viewModel.cloudModelInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Default model id on the server (optional)") },
+                singleLine = true,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.saveCloudEndpoint() }) { Text("Save server") }
+                OutlinedButton(onClick = { viewModel.clearCloudEndpoint() }) { Text("Remove server") }
+            }
+
             SectionTitle("Generation")
             Text(
                 "These apply to new chats. Lower temperature = more deterministic; 0 = greedy.",

@@ -87,7 +87,9 @@ class ModelSupportTest {
         assertEquals(3, plan.plannedFiles.count { it.role == FileRole.WEIGHTS && it.required })
         assertEquals(1, plan.plannedFiles.count { it.role == FileRole.PROJECTOR && !it.required })
         assertEquals(32_000_000_000L, plan.requiredBytes)
-        assertEquals(SupportLevel.SUPPORTED_LOCALLY, plan.support)
+        // Honest: single-file runtime cannot execute sharded weights yet.
+        assertEquals(SupportLevel.DOWNLOADABLE_NOT_RUNNABLE, plan.support)
+        assertNull(plan.primaryFilename)
         assertTrue(plan.reasons.any { it.contains("sharded") })
     }
 

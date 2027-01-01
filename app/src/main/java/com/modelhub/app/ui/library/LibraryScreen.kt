@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.CompatChip
+import com.modelhub.app.ui.InfoPill
 import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.EmptyState
 import com.modelhub.app.ui.ErrorState
@@ -150,6 +151,13 @@ private fun LibraryCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoPill("GGUF")
+                model.scanned.header?.architecture?.let { InfoPill(it) }
+                if (Regex("\\d{5}-of-\\d{5}").containsMatchIn(model.scanned.filename)) {
+                    InfoPill("Shard of multi-file weights")
                 }
                 model.compat?.let { result ->
                     CompatChip(result.level, result.storageOk)

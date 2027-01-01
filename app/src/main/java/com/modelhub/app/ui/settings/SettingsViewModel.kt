@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.modelhub.app.core.compat.DeviceProfile
+import com.modelhub.app.data.cloud.CloudEndpointStore
 import com.modelhub.app.data.storage.AppSettingsData
 import com.modelhub.app.data.storage.ContextChoice
 import com.modelhub.app.di.AppContainer
@@ -30,6 +31,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     var hasToken by mutableStateOf(container.tokenStore.hasToken())
         private set
 
+    // Optional cloud route: the user's own OpenAI-compatible server.
+    var cloudUrlInput by mutableStateOf("")
+    var cloudKeyInput by mutableStateOf("")
+    var cloudModelInput by mutableStateOf("")
+    var cloudEndpoint by mutableStateOf<CloudEndpointStore.Endpoint?>(null)
+        private set
+
     var notice by mutableStateOf<String?>(null)
 
     var isDeletingAll by mutableStateOf(false)
@@ -37,7 +45,33 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshDevice()
+        refreshCloudEndpoint()
     }
+
+    fun refreshCloudEndpoint() {
+        cloudEndpoint = container.cloudStore.get()
+    }
+
+    fun saveCloudEndpoint() {
+        val url = cloudUrlInput.trim()
+        if (url.isEmpty()) {
+            notice = "Enter a base URL (e.g. http://192.168.1.10:8080/v1) first."
+            return
+        }
+        container.cloudStore.save(url, cloudKeyInput.trim().ifBlank { null }, cloudModelInput.trim().ifBlank { null })
+        cloudUrlInput = ""
+        cloudKeyInput = ""
+        refreshCloudEndpoint()
+        notice = "Server saved securely on this device. Your messages will be sent to it when you use cloud chat."
+    }
+
+    fun clearCloudEndpoint() {
+        container.cloudStore.clear()
+        cloudModelInput = ""
+        refreshCloudEndpoint()
+        notice = "Server configuration cleared."
+    }
+
 
     fun refreshDevice() {
         device = container.deviceProfile()

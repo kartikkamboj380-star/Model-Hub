@@ -151,7 +151,7 @@ private fun ModelHubAppRoot() {
             modifier = Modifier.padding(padding),
         ) {
             composable(Routes.DISCOVER) {
-                val vm: DiscoverViewModel = viewModel(factory = DiscoverViewModel.factory(container.hfRepository))
+                val vm: DiscoverViewModel = viewModel(factory = DiscoverViewModel.factory(container))
                 DiscoverScreen(
                     viewModel = vm,
                     onOpenModel = { modelId -> navController.navigate(Routes.detail(modelId)) },
@@ -163,13 +163,21 @@ private fun ModelHubAppRoot() {
             ) { entry ->
                 val modelId = Routes.modelIdFrom(entry)
                 val vm: ModelDetailViewModel = viewModel(
-                    factory = ModelDetailViewModel.factory(container.hfRepository, container.downloadRepository, modelId),
+                    factory = ModelDetailViewModel.factory(
+                        container.hfRepository,
+                        container.downloadRepository,
+                        container.cloudStore,
+                        { container.deviceProfile() },
+                        modelId,
+                    ),
                 )
                 ModelDetailScreen(
                     viewModel = vm,
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
+                    onOpenCloudChat = { modelId -> navController.navigate(Routes.cloudChat(modelId)) },
+                    onOpenSettings = { navController.navigateTopLevel(navController, Routes.SETTINGS) },
                 )
             }
             composable(Routes.LIBRARY) {

@@ -216,17 +216,26 @@ object ModelSupport {
         val otherFiles = detail.files.map { it.filename }.toSet() - planned.map { it.filename }.toSet()
 
         val arch = detail.ggufArchitecture
-        val supported = arch == null || arch.lowercase() in ModelConfig.SUPPORTED_ARCHITECTURES
+        val archSupported = arch == null || arch.lowercase() in ModelConfig.SUPPORTED_ARCHITECTURES
         val runtime = RuntimeKind.LOCAL_GGUF
-        val support = if (supported) SupportLevel.SUPPORTED_LOCALLY else SupportLevel.DOWNLOADABLE_NOT_RUNNABLE
+        // The bundled runtime loads a single GGUF file end-to-end. Sharded
+        // downloads are fine, but they cannot be executed locally yet — say so.
+        val support = when {
+            !archSupported -> SupportLevel.DOWNLOADABLE_NOT_RUNNABLE
+            isSharded -> SupportLevel.DOWNLOADABLE_NOT_RUNNABLE
+            else -> SupportLevel.SUPPORTED_LOCALLY
+        }
 
-        reasons.add("Weights are GGUF — served by the built-in on-device runtime.")
+        reasons.add("Weights are GGUF — downloaded into the model's own folder.")
         if (isSharded) {
-            reasons.add("Weights are sharded across ${plannedWeights.size} files; all shards are downloaded and kept in the model's folder.")
+            reasons.add(
+                "Weights are sharded across ${plannedWeights.size} files; all shards are downloaded and kept together. " +
+                    "Note: the built-in runtime currently executes single-file GGUFs only, so this model is download-only for now."
+            )
         }
         if (arch != null) {
-            if (supported) {
-                reasons.add("Architecture '$arch' is supported locally (${ModelConfig.SUPPORTED_ARCHITECTURES.sorted().joinToString(", ")}).")
+            if (archSupported) {
+                reasons.add("Architecture '$arch' is supported by the local runtime (${ModelConfig.SUPPORTED_ARCHITECTURES.sorted().joinToString(", ")}).")
             } else {
                 reasons.add(
                     "Architecture '$arch' is NOT in the built-in runtime's supported list " +
@@ -252,7 +261,7 @@ object ModelSupport {
             isSharded = isSharded,
             shardCount = plannedWeights.size,
             architecture = arch,
-            primaryFilename = plannedWeights.minByOrNull { it.filename }?.filename,
+            primaryFilename = if (isSharded) null else plannedWeights.firstOrNull()?.filename,
             cloudCapable = cloudCapableOf(detail),
             reasons = reasons,
         )

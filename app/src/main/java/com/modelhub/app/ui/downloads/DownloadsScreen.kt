@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,9 @@ import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.data.download.DownloadRecord
 import com.modelhub.app.data.download.DownloadStatus
 import com.modelhub.app.ui.EmptyState
+import com.modelhub.app.ui.InlineError
+import com.modelhub.app.ui.ModelMonogram
+import com.modelhub.app.ui.PremiumProgress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,12 +56,14 @@ fun DownloadsScreen(
     onOpenChat: (String) -> Unit,
 ) {
     val records by viewModel.records.collectAsStateWithLifecycle()
-    var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
+    val groups = viewModel.groups(records)
+    var pendingDeleteGroupId by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteTitle by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Downloads") }) }
     ) { padding ->
-        if (records.isEmpty()) {
+        if (groups.isEmpty()) {
             EmptyState(
                 title = "No downloads yet",
                 message = "Models you download will show up here with resumable progress. You can pause, resume, or delete them at any time.",
@@ -73,13 +79,16 @@ fun DownloadsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item { Spacer(Modifier.height(4.dp)) }
-                items(records, key = { it.id }) { record ->
-                    DownloadCard(
-                        record = record,
-                        onPause = { viewModel.pause(record.id) },
-                        onResume = { viewModel.resume(record.id) },
-                        onDelete = { pendingDelete = record },
-                        onChat = { onOpenChat(record.localRelativePath) },
+                items(groups, key = { it.groupId ?: it.modelId + "-" + it.records.first().id }) { group ->
+                    DownloadGroupCard(
+                        group = group,
+                        onPause = { viewModel.pauseGroup(group.groupId) },
+                        onResume = { viewModel.resumeGroup(group.groupId) },
+                        onDelete = {
+                            pendingDeleteGroupId = group.groupId
+                            pendingDeleteTitle = group.displayName
+                        },
+                        onChat = { path -> onOpenChat(path) },
                     )
                 }
                 item { Spacer(Modifier.height(16.dp)) }
@@ -87,19 +96,19 @@ fun DownloadsScreen(
         }
     }
 
-    pendingDelete?.let { record ->
+    if (pendingDeleteGroupId != null) {
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteGroupId = null },
             title = { Text("Delete this download?") },
-            text = { Text("${record.filename} and any partial data will be removed from this device.") },
+            text = { Text("$pendingDeleteTitle and its files/partial data will be removed from this device.") },
             confirmButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Keep") }
+                TextButton(onClick = { pendingDeleteGroupId = null }) { Text("Keep") }
             },
             dismissButton = {
                 TextButton(
                     onClick = {
-                        viewModel.delete(record.id)
-                        pendingDelete = null
+                        viewModel.deleteGroup(pendingDeleteGroupId)
+                        pendingDeleteGroupId = null
                     }
                 ) { Text("Delete") }
             },
@@ -108,121 +117,128 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadCard(
-    record: DownloadRecord,
+private fun DownloadGroupCard(
+    group: com.modelhub.app.ui.downloads.DownloadGroupUi,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
-    onChat: () -> Unit,
+    onChat: (String) -> Unit,
 ) {
+    val state = group.state
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ModelMonogram(group.modelId, size = 44.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        record.filename,
-                        style = MaterialTheme.typography.titleSmall,
+                        group.displayName,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        record.modelId,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        when (state.status) {
+                            DownloadStatus.RUNNING -> "Downloading · ${state.filesCompleted}/${state.filesTotal} files"
+                            DownloadStatus.QUEUED -> "Queued · ${state.filesTotal} files"
+                            DownloadStatus.PAUSED -> "Paused · ${state.filesCompleted}/${state.filesTotal} files"
+                            DownloadStatus.FAILED -> "Failed"
+                            DownloadStatus.COMPLETED ->
+                                if (state.filesTotal > 1) "Completed · ${state.filesTotal} files" else "Completed"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when (state.status) {
+                            DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+                            DownloadStatus.COMPLETED -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete download")
+                when (state.status) {
+                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
+                        Icon(Icons.Filled.Pause, contentDescription = "Pause")
+                    }
+                    DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Resume")
+                    }
+                    DownloadStatus.FAILED -> IconButton(onClick = onResume) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Retry")
+                    }
+                    DownloadStatus.COMPLETED -> IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                    }
                 }
             }
 
-            val downloadedText = CompatibilityEngine.formatBytes(record.downloadedBytes)
-            val totalText = if (record.totalBytes > 0) CompatibilityEngine.formatBytes(record.totalBytes) else "unknown size"
-            val percent = (record.progressFraction * 100).toInt()
-
-            when (record.status) {
-                DownloadStatus.QUEUED -> {
-                    Text("Queued — waiting to start…", style = MaterialTheme.typography.bodyMedium)
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                DownloadStatus.RUNNING -> {
-                    LinearProgressIndicator(
-                        progress = { record.progressFraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            PremiumProgress(state.fraction, modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    CompatibilityEngine.formatBytes(state.downloadedBytes) +
+                        (if (state.totalBytes > 0) " of ${CompatibilityEngine.formatBytes(state.totalBytes)}" else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.totalBytes > 0) {
                     Text(
-                        "$percent% · $downloadedText of $totalText",
+                        "${(state.fraction * 100).toInt()}%",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DownloadStatus.PAUSED -> {
-                    Text(
-                        "Paused · $downloadedText of $totalText downloaded",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LinearProgressIndicator(
-                        progress = { record.progressFraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                DownloadStatus.FAILED -> {
-                    Text(
-                        record.errorMessage ?: "Download failed",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Text(
-                        "$downloadedText of $totalText downloaded (partial data kept for resume)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DownloadStatus.COMPLETED -> {
-                    Text(
-                        "Completed · ${CompatibilityEngine.formatBytes(record.totalBytes.coerceAtLeast(record.downloadedBytes))}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when (record.status) {
-                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> {
-                        OutlinedButton(onClick = onPause, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Pause")
+            state.errorMessage?.let { InlineError(it) }
+
+            // Files: show non-completed ones with per-file progress; chat opens the primary single-file GGUF.
+            val primaryCompleted = group.records.firstOrNull { it.status == DownloadStatus.COMPLETED && it.filename.endsWith(".gguf", true) && !it.filename.contains("mmproj", true) }
+            val active = group.records.filter { it.status != DownloadStatus.COMPLETED }
+            if (active.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                active.take(4).forEach { record ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                record.filename.substringAfterLast('/'),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                when (record.status) {
+                                    DownloadStatus.FAILED -> "Failed"
+                                    DownloadStatus.PAUSED -> "Paused"
+                                    DownloadStatus.QUEUED -> "Queued"
+                                    DownloadStatus.RUNNING ->
+                                        CompatibilityEngine.formatBytes(record.downloadedBytes) + " / " +
+                                            CompatibilityEngine.formatBytes(record.totalBytes)
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
+                        PremiumProgress(record.progressFraction, modifier = Modifier.fillMaxWidth())
                     }
-                    DownloadStatus.PAUSED -> {
-                        Button(onClick = onResume, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Resume")
-                        }
-                    }
-                    DownloadStatus.FAILED -> {
-                        Button(onClick = onResume, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Retry")
-                        }
-                    }
-                    DownloadStatus.COMPLETED -> {
-                        Button(onClick = onChat, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Chat")
-                        }
-                    }
+                }
+                if (active.size > 4) {
+                    Text(
+                        "…and ${active.size - 4} more file(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (primaryCompleted != null) {
+                Button(onClick = { onChat(primaryCompleted.localRelativePath) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Text("Open in chat")
                 }
             }
         }

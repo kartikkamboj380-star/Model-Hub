@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -22,7 +23,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.data.hf.HfModelSummary
 import com.modelhub.app.data.hf.HfRepository
+import com.modelhub.app.core.compat.CompatibilityEngine
+import com.modelhub.app.ui.InfoPill
+import com.modelhub.app.ui.PremiumProgress
+import com.modelhub.app.ui.SectionHeader
+import com.modelhub.app.ui.SkeletonList
 import com.modelhub.app.ui.EmptyState
 import com.modelhub.app.ui.ErrorState
 import com.modelhub.app.ui.LoadingState
@@ -70,9 +78,7 @@ fun DiscoverScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Discover models") })
-        }
+        topBar = {}
     ) { padding ->
         Column(
             modifier = Modifier
@@ -122,37 +128,130 @@ fun DiscoverScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
                 singleLine = true,
             )
+            // Task categories (real Hub pipeline tags)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterChip(
-                    selected = state.mode == HfRepository.SearchMode.All,
-                    onClick = { viewModel.onModeChange(HfRepository.SearchMode.All) },
-                    label = { Text("All text models") },
-                )
-                FilterChip(
-                    selected = state.mode == HfRepository.SearchMode.Gguf,
-                    onClick = { viewModel.onModeChange(HfRepository.SearchMode.Gguf) },
-                    label = { Text("GGUF only") },
-                )
+                TaskCategory.entries.forEach { task ->
+                    FilterChip(
+                        selected = state.task == task,
+                        onClick = { viewModel.onTaskChange(task) },
+                        label = { Text(task.label) },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Spacer(Modifier.weight(1f))
                 SortMenu(
                     current = state.sort,
                     onSelect = viewModel::onSortChange,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+
+            // Device capability card (real values from this phone)
+            state.device?.let { device ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Memory,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(device.deviceName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${CompatibilityEngine.formatBytes(device.totalRamBytes)} RAM · " +
+                                    "${CompatibilityEngine.formatBytes(device.freeStorageBytes)} free storage · " +
+                                    "${device.cpuCores} cores",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // "For your phone": real recommendations with device-fit reasons
+            SectionHeader(
+                title = "Recommended for your phone",
+                subtitle = if (state.recommendationsLoading) "Checking what fits…" else "Based on your device's RAM and free storage",
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            if (state.recommendationsLoading && state.recommendations.isEmpty()) {
+                SkeletonList(rows = 2)
+            } else if (state.recommendations.isEmpty()) {
+                Text(
+                    "No on-device recommendations right now — search below for any model.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    state.recommendations.take(3).forEach { rec ->
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onOpenModel(rec.summary.id) },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ModelMonogram(rec.summary.id, size = 38.dp)
+                                Text(
+                                    rec.summary.id.substringAfter('/'),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                InfoPill(
+                                    if (rec.fitLevel != null) rec.fitLevel.name.lowercase().replaceFirstChar { it.uppercase() } else "Fits"
+                                )
+                                rec.totalBytes?.let {
+                                    Text(
+                                        "~${CompatibilityEngine.formatBytes(it)} · ${formatCompactCount(rec.summary.downloads)} downloads",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionHeader(title = "Browse models", modifier = Modifier.padding(top = 6.dp))
 
             when {
                 state.isLoading -> LoadingState("Searching Hugging Face…")
                 state.error != null && state.models.isEmpty() -> ErrorState(state.error!!) { viewModel.refresh() }
                 state.models.isEmpty() -> EmptyState(
                     title = "No models found",
-                    message = "Try a different search, or turn off the GGUF-only filter.",
+                    message = "Try a different search or category.",
                 )
                 else -> {
                     val gridState = rememberLazyGridState()

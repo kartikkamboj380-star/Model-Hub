@@ -16,14 +16,14 @@ class HfRepository(private val client: HfApiClient) {
 
     suspend fun search(
         query: String,
-        mode: SearchMode,
-        sort: Sort,
+        pipelineTag: String? = "text-generation",
+        mode: SearchMode = SearchMode.All,
+        sort: Sort = Sort.DOWNLOADS,
         limit: Int = 24,
         cursorUrl: String? = null,
     ): HfApiClient.SearchPage {
         // GGUF repos overwhelmingly publish pipeline_tag=text-generation; searching
         // text-generation and filtering client-side is more reliable than text search.
-        val pipelineTag = "text-generation"
         val page = client.searchModels(
             query = query,
             pipelineTag = pipelineTag,

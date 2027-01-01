@@ -69,7 +69,7 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 44.dp) {
 }
 
 /** Curated premium gradient pairs for model monograms (brand family). */
-private val MonogramPairs: List<Pair<Int, Int>> = listOf(
+private val MonogramPairs: List<Pair<Long, Long>> = listOf(
     0xFF0F766E to 0xFF2DD4BF,
     0xFF0369A1 to 0xFF38BDF8,
     0xFF047857 to 0xFF34D399,
@@ -102,7 +102,7 @@ fun ModelMonogram(modelName: String, modifier: Modifier = Modifier, size: Dp = 4
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.32f))
-            .background(Brush.linearGradient(listOf(Color(from), Color(to)))),
+            .background(Brush.linearGradient(listOf(Color(from.toInt()), Color(to.toInt())))),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.modelhub.app.data.device.DeviceInfoProvider
@@ -147,6 +148,10 @@ class DownloadRepository(
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
             )
+            // Expedited: the sanctioned path to run (and go foreground) promptly,
+            // including shortly after the app is backgrounded on Android 12+.
+            // Falls back to a normal request when the expedited quota is out.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
             .addTag("model-download")
             .build()

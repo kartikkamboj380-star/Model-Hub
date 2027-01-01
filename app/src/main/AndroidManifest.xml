@@ -18,6 +18,16 @@
         android:theme="@style/Theme.ModelHub"
         tools:targetApi="31">
 
+        <!-- WorkManager's foreground service must declare its type here:
+             the library manifest leaves it to the app. Without this, Android
+             14+ throws MissingForegroundServiceTypeException inside
+             SystemForegroundService the moment a download starts, crashing
+             the process. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

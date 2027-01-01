@@ -37,9 +37,32 @@ class DownloadWorker(
     private val registry get() = container.downloadRegistry
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val recordId = inputData.getString(KEY_RECORD_ID) ?: ""
-        val record = registry.findById(recordId)
-        return foregroundInfo(record)
+        // WorkManager calls this before doWork(), outside its try/catch. A
+        // throw here fails the worker before it starts, so fall back to a
+        // minimal notification instead of propagating.
+        return try {
+            val recordId = inputData.getString(KEY_RECORD_ID) ?: ""
+            val record = registry.findById(recordId)
+            foregroundInfo(record)
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "getForegroundInfo failed, using minimal notification", e)
+            minimalForegroundInfo()
+        }
+    }
+
+    private fun minimalForegroundInfo(): ForegroundInfo {
+        ensureChannel(applicationContext)
+        val notification: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading model")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(1, notification)
+        }
     }
 
     override suspend fun doWork(): Result {
@@ -51,7 +74,15 @@ class DownloadWorker(
         finalFile.parentFile?.mkdirs()
 
         try {
-            setForeground(foregroundInfo(record.copy(status = DownloadStatus.RUNNING)))
+            try {
+                setForeground(foregroundInfo(record.copy(status = DownloadStatus.RUNNING)))
+            } catch (e: SecurityException) {
+                // Android 12+ rejects foreground promotion in some states
+                // (background-start restrictions, missing service-type
+                // declaration). Continue the download without the progress
+                // notification rather than crashing the process.
+                android.util.Log.w(TAG, "setForeground rejected; continuing without foreground service", e)
+            }
             registry.update(recordId) { it.copy(status = DownloadStatus.RUNNING, errorMessage = null) }
 
             val resumeFrom = if (partFile.exists()) partFile.length() else 0L
@@ -236,6 +267,7 @@ class DownloadWorker(
         const val KEY_DOWNLOADED = "downloaded"
         const val KEY_TOTAL = "total"
         const val CHANNEL_ID = "model_downloads"
+        const val TAG = "ModelHubDownload"
         private const val PROGRESS_UPDATE_INTERVAL_MS = 300L
         private const val MAX_RETRIES = 3
 

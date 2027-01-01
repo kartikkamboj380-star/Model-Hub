@@ -5,10 +5,10 @@ import org.json.JSONObject
 
 /** Errors surfaced by the Hugging Face API client, mapped for UI display. */
 sealed class HfException(message: String, val httpCode: Int? = null) : Exception(message) {
-    class Unauthorized(message: String = "Hugging Face returned 401. This model may be gated — add a personal access token in Settings and make sure you have access on huggingface.co.") :
+    class Unauthorized(message: String = "This model requires Hugging Face access (401). If you have access on huggingface.co, add your token in Settings \u2192 Hugging Face token.") :
         HfException(message, 401)
 
-    class Forbidden(message: String = "Hugging Face returned 403 (forbidden). The model may be gated or the token lacks access.") :
+    class Forbidden(message: String = "This model requires Hugging Face access (403). The repository may be gated, or your token does not have access \u2014 check Settings \u2192 Hugging Face token.") :
         HfException(message, 403)
 
     class NotFound(modelId: String) : HfException("Model '$modelId' was not found on Hugging Face (404).", 404)

@@ -31,6 +31,14 @@ tracking. After the download, chat works fully offline.
 - **Resumable downloads** — WorkManager foreground downloads with HTTP Range
   resume, pause/resume/retry, progress notifications, size verification, and a
   GGUF-magic sanity check so an error page can never be saved as a "model".
+  The WorkManager foreground service declares its `dataSync` type in our
+  manifest (the library leaves it to the app) — without that declaration,
+  Android 14+ kills the process the moment a download starts. Downloads run
+  as expedited work and survive backgrounding within platform limits.
+- **No account needed for public models** — browsing and downloading public
+  Hugging Face models is fully anonymous. A token is only ever asked for when
+  a gated/private repository actually returns 401/403, and the error then says
+  so plainly ("This model requires Hugging Face access").
 - **My library** — installed models are rescanned from disk; each shows its
   parsed GGUF header (architecture, parameters, quantization) and a fit verdict
   using the exact KV-cache size from its metadata.

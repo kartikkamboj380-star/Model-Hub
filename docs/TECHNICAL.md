@@ -71,6 +71,25 @@ no token is baked into the app or repository.
 
 ## Downloads
 
+### Foreground-service crash (root cause, fixed)
+
+Downloading crashed the app instantly on Android 14+ devices. Cause: the
+work-runtime library manifest declares `SystemForegroundService` **without**
+`android:foregroundServiceType` (verified in the androidx source). With
+`targetSdk 35`, `setForeground(DATA_SYNC)` therefore throws
+`MissingForegroundServiceTypeException` inside the service — outside the
+worker's try/catch — killing the process at download start. Fixes:
+our manifest merges the service with `foregroundServiceType="dataSync"`;
+`setForeground` failures (`SecurityException`, incl. background-start
+restrictions) degrade to a non-foreground download instead of crashing;
+`getForegroundInfo()` has a minimal-notification fallback; requests are
+expedited (`RUN_AS_NON_EXPEDITED_WORK_REQUEST` fallback). Public downloads
+are anonymous: no `Authorization` header is sent unless the user saved a
+token, and 401/403 surface as "This model requires Hugging Face access".
+Regression tests cover registry JSON round-trips, path sanitization, and
+the gated-access wording (`DownloadRegressionTest`).
+
+
 WorkManager `CoroutineWorker` (unique work per file, `CONNECTED` constraint,
 exponential backoff). Bytes land in `<name>.gguf.part`; HTTP 206 resumes, 200
 restarts, 416 finalizes when the part is already complete. On completion the

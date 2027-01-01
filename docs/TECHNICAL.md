@@ -69,6 +69,32 @@ Retry-After, network, parse). An optional bearer token comes from
 `UserTokenStore` (Android Keystore AES-GCM, DataStore-adjacent prefs file);
 no token is baked into the app or repository.
 
+## Model support matrix
+
+`core/formats/ModelSupport.kt` (pure Kotlin, fully unit-tested) is the
+single source of truth for what a repository is and what the app can do
+with it:
+
+- **Format detection** from the real file list: GGUF, Safetensors, ONNX,
+  TFLite/LiteRT, PyTorch (.pt/.pth/pytorch_model*.bin), with the repo's
+  `library_name` as fallback when no weight files exist yet.
+- **GGUF planning**: deterministic best-quant pick (Q4_K_M preferred, then
+  a fixed quality/size order); sharded groups (`*-00001-of-000NN.gguf`)
+  plan ALL shards plus optional `mmproj` projectors.
+- **Transformers-family planning**: weights + shard index + required
+  companions (`config.json`, `tokenizer.json`/`tokenizer.model`) +
+  optional processor/chat-template files; a bundle missing companions is
+  reported, never silently downloaded.
+- **Runtime routing**: only the bundled GGUF runtime is `bundled=true`.
+  ONNX/TFLite/PyTorch runtimes are not integrated; the only non-local
+  route is the user's own OpenAI-compatible server (`core/cloud/`,
+  streaming SSE, Keystore-encrypted endpoint storage, host-only redaction
+  in error messages).
+
+Honesty rules enforced in code: sharded GGUFs and unsupported
+architectures are classified DOWNLOADABLE_NOT_RUNNABLE (the local engine
+loads a single GGUF file); SUPPORTED_LOCALLY requires llama/qwen2/qwen3.
+
 ## Downloads
 
 ### Foreground-service crash (root cause, fixed)

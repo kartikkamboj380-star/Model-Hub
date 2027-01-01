@@ -52,6 +52,26 @@ tracking. After the download, chat works fully offline.
   encrypted with an Android Keystore AES-GCM key, sent only to huggingface.co,
   never bundled with the app.
 
+## Formats, runtimes and honest support states
+
+Model Hub analyses every repository's real file list before download and
+classifies it into one of four support states — it never claims more than
+the bundled runtimes can do:
+
+| State | Meaning |
+|---|---|
+| **Runs on this phone** | Single-file GGUF with a supported architecture (llama incl. Mistral, qwen2, qwen3) — downloads, loads and chats offline. |
+| **Runs via your own server** | Chat-capable models served by an OpenAI-compatible endpoint you configure yourself (llama.cpp server, LM Studio, vLLM, OpenAI, …). Your messages leave the phone only when you use this, and the app says so. |
+| **Downloadable, not runnable** | Safetensors / ONNX / TFLite / PyTorch repos (no Android runtime is bundled), sharded GGUF groups, or GGUFs of unsupported architectures. Files can be downloaded and kept, but cannot be executed. |
+| **Not supported** | Repos with no identifiable weight files, or tagged-GGUF repos with no .gguf files yet. |
+
+Before any download the detail screen shows exactly which files are
+required, their sizes and total, the runtime that would serve the model,
+and the estimated peak RAM on your device. Multi-file (sharded) GGUFs
+download all shards into the model's folder; every file is size-checked,
+GGUF-magic-checked and — when the Hub publishes an LFS hash — SHA-256
+verified before it can be marked complete.
+
 ## Supported GGUF models
 
 - **Architectures:** `llama`, `qwen2`, `qwen3` (incl. NEOX RoPE, linear/YaRN

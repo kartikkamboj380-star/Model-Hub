@@ -10,6 +10,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.modelhub.app.data.device.DeviceInfoProvider
+import com.modelhub.app.core.formats.ModelPlan
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.util.UUID
@@ -23,6 +24,7 @@ class DownloadRepository(
     private val context: Context,
     val registry: DownloadRegistry,
     val modelsDir: File,
+    private val _urlBuilder: (modelId: String, filename: String) -> String = { _, _ -> "" },
 ) {
     val records: StateFlow<List<DownloadRecord>> get() = registry.records
 
@@ -72,6 +74,88 @@ class DownloadRepository(
         registry.upsert(record)
         schedule(record, ExistingWorkPolicy.REPLACE)
         return id
+    }
+
+    /**
+     * Downloads a whole model plan (multi-file / sharded): one group id ties
+     * the files together, every file keeps its own record, resume and
+     * verification. The total plan size is storage-checked before anything
+     * is written to disk. Returns the group id.
+     */
+    suspend fun enqueuePlan(plan: ModelPlan): String {
+        val groupId = UUID.randomUUID().toString().take(12)
+        val dir = DownloadPaths.sanitize(plan.modelId)
+
+        val totalBytes = plan.plannedFiles.sumOf { it.sizeBytes ?: 0L }
+        if (totalBytes > 0) {
+            val needed = (totalBytes * 1.10).toLong()
+            val profile = DeviceInfoProvider.profile(context)
+            if (profile.freeStorageBytes < needed) {
+                throw DownloadException(
+                    "Not enough free storage: this model needs about ${_format(needed)} free, " +
+                        "but only ${_format(profile.freeStorageBytes)} is available."
+                )
+            }
+        }
+
+        // Reuse existing records for the same files (resume instead of duplicate work).
+        val now = System.currentTimeMillis()
+        plan.plannedFiles.forEachIndexed { index, pf ->
+            val safeName = DownloadVerification.safeRelativeName(pf.filename)
+                ?: throw DownloadException("Repository file has an unsafe name: ${pf.filename}")
+            val relativePath = "$dir/$safeName"
+            val url = _urlBuilder(plan.modelId, pf.filename)
+            val existing = registry.records.value.firstOrNull { it.localRelativePath == relativePath }
+            val record = DownloadRecord(
+                id = existing?.id ?: UUID.randomUUID().toString().take(12),
+                modelId = plan.modelId,
+                filename = pf.filename,
+                url = url,
+                totalBytes = pf.sizeBytes ?: 0L,
+                downloadedBytes = existing?.downloadedBytes ?: 0L,
+                status = when {
+                    existing?.status == DownloadStatus.COMPLETED -> DownloadStatus.COMPLETED
+                    else -> DownloadStatus.QUEUED
+                },
+                createdAtMillis = existing?.createdAtMillis ?: (now + index),
+                localRelativePath = relativePath,
+                groupId = groupId,
+                expectedSha256 = pf.sha256,
+            )
+            registry.upsert(record)
+        }
+
+        plan.plannedFiles.forEach { pf ->
+            val safeName = DownloadVerification.safeRelativeName(pf.filename) ?: return@forEach
+            val relativePath = "$dir/$safeName"
+            val record = registry.records.value.firstOrNull { it.localRelativePath == relativePath } ?: return@forEach
+            if (record.status != DownloadStatus.COMPLETED) {
+                schedule(record, ExistingWorkPolicy.REPLACE)
+            }
+        }
+        return groupId
+    }
+
+    fun groupRecords(groupId: String): List<DownloadRecord> =
+        registry.records.value.filter { it.groupId == groupId }
+
+    suspend fun pauseGroup(groupId: String) {
+        groupRecords(groupId).forEach { if (it.status != DownloadStatus.COMPLETED) pause(it.id) }
+    }
+
+    suspend fun resumeGroup(groupId: String) {
+        groupRecords(groupId).forEach { if (it.status != DownloadStatus.COMPLETED) resume(it.id) }
+    }
+
+    /** Cancels and deletes every file of the group (the whole model folder). */
+    suspend fun deleteGroup(groupId: String) {
+        val records = groupRecords(groupId)
+        records.forEach { workManager.cancelUniqueWork(DownloadWorker.uniqueWorkName(it.id)) }
+        records.forEach { registry.remove(it.id) }
+        records.map { it.localRelativePath }.distinct().forEach { rel ->
+            File(modelsDir, rel).delete()
+            File(modelsDir, "$rel.part").delete()
+        }
     }
 
     suspend fun pause(recordId: String) {

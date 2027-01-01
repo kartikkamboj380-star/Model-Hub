@@ -50,6 +50,9 @@ class DownloadRegistry(context: Context) {
     fun findForPath(relativePath: String): DownloadRecord? =
         _records.value.firstOrNull { it.localRelativePath == relativePath }
 
+    fun findForGroup(groupId: String): List<DownloadRecord> =
+        _records.value.filter { it.groupId == groupId }
+
     suspend fun upsert(record: DownloadRecord) {
         mutex.withLock {
             val next = _records.value.filter { it.id != record.id } + record

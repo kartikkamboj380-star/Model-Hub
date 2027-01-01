@@ -25,7 +25,12 @@ class AppContainer(context: Context) {
     val hfRepository = HfRepository(hfClient)
 
     val downloadRegistry = DownloadRegistry(appContext)
-    val downloadRepository = DownloadRepository(appContext, downloadRegistry, modelsDir)
+    val downloadRepository = DownloadRepository(
+        appContext,
+        downloadRegistry,
+        modelsDir,
+        _urlBuilder = { modelId, filename -> hfClient.resolveUrl(modelId, filename) },
+    )
 
     /** Refreshed on demand (free storage changes as downloads progress). */
     fun deviceProfile(): DeviceProfile = DeviceInfoProvider.profile(appContext)

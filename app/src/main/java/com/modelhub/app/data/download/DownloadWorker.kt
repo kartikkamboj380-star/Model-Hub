@@ -214,6 +214,22 @@ class DownloadWorker(
             }
             throw IOException("bad GGUF magic")
         }
+        // LFS SHA-256 (when the Hub publishes one) must match, else this was
+        // a corrupted/interrupted transfer — never mark it COMPLETED.
+        record.expectedSha256?.takeIf { it.isNotBlank() }?.let { expected ->
+            val actual = DownloadVerification.sha256Hex(partFile)
+            if (!actual.equals(expected, ignoreCase = true)) {
+                registry.update(record.id) {
+                    it.copy(
+                        status = DownloadStatus.FAILED,
+                        errorMessage = "Checksum mismatch: the download is corrupted (SHA-256 did not match). " +
+                            "Retry the download; the partial file was removed.",
+                    )
+                }
+                partFile.delete()
+                return
+            }
+        }
         if (finalFile.exists()) finalFile.delete()
         check(partFile.renameTo(finalFile)) { "could not move completed download into place" }
         registry.update(record.id) {

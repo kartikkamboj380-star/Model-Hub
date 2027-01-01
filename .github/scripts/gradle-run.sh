@@ -5,7 +5,7 @@
 # Usage: gradle-run.sh <task> [more gradle args...]
 set +e
 LOG="$(mktemp)"
-./gradlew "$@" --stacktrace > "$LOG" 2>&1
+./gradlew "$@" -Pkotlin.compiler.execution.strategy=in-process --stacktrace > "$LOG" 2>&1
 code=$?
 cat "$LOG"
 python3 - "$LOG" <<'PY'
@@ -63,11 +63,18 @@ if emitted == 0:
             print(f"::error::{line.strip()[:400]}")
             emitted += 1
 
-# 4) Gradle failure summary.
+# 4) Gradle failure summary + exception causes.
+if emitted == 0:
+    for line in lines:
+        if emitted >= 40:
+            break
+        if "Caused by:" in line:
+            print(f"::error::{line.strip()[:400]}")
+            emitted += 1
 if emitted == 0:
     for i, line in enumerate(lines):
         if "What went wrong" in line or line.startswith("FAILURE:"):
-            for extra in lines[i:i + 10]:
+            for extra in lines[i:i + 30]:
                 msg = extra.strip()
                 if msg:
                     print(f"::error::{msg[:400]}")

@@ -67,7 +67,6 @@ import com.modelhub.app.core.prompts.PromptTemplates
 import com.modelhub.app.data.chat.Conversation
 import com.modelhub.app.data.chat.ConversationGroups
 import com.modelhub.app.data.speed.SpeedTestResult
-import com.modelhub.app.data.speed.SpeedTestState
 import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.LoadingState
 import kotlinx.coroutines.launch

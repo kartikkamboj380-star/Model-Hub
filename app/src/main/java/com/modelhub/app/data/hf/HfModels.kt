@@ -79,6 +79,7 @@ data class HfModelDetail(
     val baseModel: String?,
     val ggufArchitecture: String?,
     val ggufContextLength: Long?,
+    val libraryName: String?,
     val files: List<HfFileInfo>,
 ) {
     val ggufFiles: List<HfFileInfo> get() = files.filter { it.isGguf }
@@ -179,6 +180,7 @@ fun parseModelDetail(json: JSONObject): HfModelDetail {
         baseModel = card?.optStringOrNull("base_model"),
         ggufArchitecture = gguf?.optStringOrNull("architecture"),
         ggufContextLength = gguf?.optLongOrNull("context_length"),
+        libraryName = json.optStringOrNull("library_name"),
         files = files,
     )
 }

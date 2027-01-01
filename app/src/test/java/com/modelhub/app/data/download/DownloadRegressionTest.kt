@@ -58,10 +58,10 @@ class DownloadRegressionTest {
     fun sanitizeProducesSafeDirectoryNames() {
         assertEquals(
             "Qwen__Qwen2.5-0.5B-Instruct-GGUF",
-            DownloadRepository.sanitize("Qwen/Qwen2.5-0.5B-Instruct-GGUF"),
+            DownloadPaths.sanitize("Qwen/Qwen2.5-0.5B-Instruct-GGUF"),
         )
-        assertEquals("a__b_c", DownloadRepository.sanitize("a/b c"))
-        assertEquals("plain", DownloadRepository.sanitize("plain"))
+        assertEquals("a__b_c", DownloadPaths.sanitize("a/b c"))
+        assertEquals("plain", DownloadPaths.sanitize("plain"))
     }
 
     @Test

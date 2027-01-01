@@ -35,6 +35,9 @@ import kotlin.math.max
 
 enum class ChatRole { USER, ASSISTANT }
 
+/** Where inference runs: the bundled on-device GGUF engine or the user's own server. */
+enum class ChatSource { LOCAL, CLOUD }
+
 data class ChatUiMessage(
     val role: ChatRole,
     val content: String,
@@ -48,6 +51,7 @@ sealed interface ChatLoadState {
         val modelDisplayName: String,
         val contextUsed: Int,
         val contextMax: Int,
+        val source: ChatSource = ChatSource.LOCAL,
     ) : ChatLoadState
 
     data class Error(val message: String) : ChatLoadState
@@ -74,6 +78,24 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private val cancelRequested = AtomicBoolean(false)
     private var generationJob: Job? = null
+
+    /**
+     * Cloud chat: the model runs on the user's own OpenAI-compatible server.
+     * No weights are loaded on the phone; only chat text is exchanged
+     * (the UI states that data leaves the device).
+     */
+    fun startCloud(modelId: String) {
+        stopGeneration()
+        closeEngine()
+        loadedFile = null
+        messages = emptyList()
+        loadState = ChatLoadState.Ready(
+            modelDisplayName = modelId.ifBlank { "Server model" },
+            contextUsed = 0,
+            contextMax = 0,
+            source = ChatSource.CLOUD,
+        )
+    }
 
     fun loadModel(path: File) {
         if (loadedFile?.absolutePath == path.absolutePath && loadState is ChatLoadState.Ready) return
@@ -124,6 +146,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun send(text: String) {
+        val ready = loadState as? ChatLoadState.Ready
+        if (ready?.source == ChatSource.CLOUD) {
+            sendCloud(text)
+            return
+        }
         val eng = engine ?: return
         val tok = tokenizer ?: return
         val trimmed = text.trim()
@@ -195,6 +222,61 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     "Error during generation: ${e.message ?: e.javaClass.simpleName}",
                     isStreaming = false,
                 )
+            } finally {
+                isGenerating = false
+            }
+        }
+    }
+
+    private fun sendCloud(text: String) {
+        val ready = loadState as? ChatLoadState.Ready ?: return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || isGenerating) return
+        messages = messages + ChatUiMessage(ChatRole.USER, trimmed)
+        generationJob = viewModelScope.launch {
+            isGenerating = true
+            cancelRequested.set(false)
+            val placeholderIndex = messages.size
+            messages = messages + ChatUiMessage(ChatRole.ASSISTANT, "", isStreaming = true)
+            val streamed = StringBuilder()
+            try {
+                val settings = container.settings.settings.first()
+                val history = buildList {
+                    if (settings.systemPrompt.isNotBlank()) {
+                        add("system" to settings.systemPrompt.trim())
+                    }
+                    messages.filter { !it.isStreaming }.forEach { msg ->
+                        add(if (msg.role == ChatRole.USER) "user" to msg.content else "assistant" to msg.content)
+                    }
+                }
+                val reply = container.cloudClient.streamChat(
+                    model = ready.modelDisplayName,
+                    messages = history,
+                    temperature = settings.temperature.takeIf { it > 0f },
+                    maxTokens = settings.maxNewTokens,
+                    isCancelled = { cancelRequested.get() },
+                    onDelta = { delta ->
+                        streamed.append(delta)
+                        updateAssistantMessage(placeholderIndex, streamed.toString(), isStreaming = true)
+                    },
+                )
+                updateAssistantMessage(
+                    placeholderIndex,
+                    reply.ifBlank { "(The server returned no text.)" },
+                    isStreaming = false,
+                )
+            } catch (e: CancellationException) {
+                finalizeAssistant(placeholderIndex)
+                throw e
+            } catch (e: Exception) {
+                updateAssistantMessage(placeholderIndex, streamed.toString(), isStreaming = false)
+                loadState = ChatLoadState.Ready(ready.modelDisplayName, ready.contextUsed, ready.contextMax, ready.source)
+                messages = messages.toMutableList().apply {
+                    if (last().isStreaming) {
+                        val msg = last()
+                        set(size - 1, msg.copy(content = msg.content.ifBlank { "Server error: ${e.message ?: e.javaClass.simpleName}" }, isStreaming = false))
+                    }
+                }
             } finally {
                 isGenerating = false
             }

@@ -8,6 +8,8 @@ import com.modelhub.app.data.download.DownloadRepository
 import com.modelhub.app.data.hf.HfApiClient
 import com.modelhub.app.data.hf.HfRepository
 import com.modelhub.app.data.storage.AppSettings
+import com.modelhub.app.data.cloud.CloudChatClient
+import com.modelhub.app.data.cloud.CloudEndpointStore
 import com.modelhub.app.data.storage.UserTokenStore
 import java.io.File
 
@@ -20,6 +22,10 @@ class AppContainer(context: Context) {
 
     val tokenStore = UserTokenStore(appContext)
     val settings = AppSettings(appContext)
+
+    /** Optional user-configured OpenAI-compatible server (the cloud route). */
+    val cloudStore = CloudEndpointStore(appContext)
+    val cloudClient = CloudChatClient(cloudStore)
 
     private val hfClient = HfApiClient(tokenProvider = { tokenStore.getToken() })
     val hfRepository = HfRepository(hfClient)

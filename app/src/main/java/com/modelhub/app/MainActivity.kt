@@ -67,6 +67,9 @@ object Routes {
     fun chat(relativePath: String): String =
         "chat/${Uri.encode(relativePath)}"
 
+    fun cloudChat(modelId: String): String =
+        "chat/${Uri.encode("cloud:$modelId")}"
+
     fun modelIdFrom(backStackEntry: androidx.navigation.NavBackStackEntry): String =
         Uri.decode(backStackEntry.arguments?.getString(DETAIL_ARG) ?: "")
 
@@ -195,9 +198,12 @@ private fun ModelHubAppRoot() {
             ) { entry ->
                 val relativePath = Routes.chatPathFrom(entry)
                 val vm: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
-                val file = File(container.modelsDir, relativePath)
                 LaunchedEffect(relativePath) {
-                    vm.loadModel(file)
+                    if (relativePath.startsWith("cloud:")) {
+                        vm.startCloud(relativePath.removePrefix("cloud:"))
+                    } else {
+                        vm.loadModel(File(container.modelsDir, relativePath))
+                    }
                 }
                 ChatScreen(
                     viewModel = vm,

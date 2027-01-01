@@ -129,6 +129,21 @@ fun ChatScreen(
                     }
                 }
                 is ChatLoadState.Ready -> {
+                    if (state.source == ChatSource.CLOUD) {
+                        androidx.compose.material3.Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            Text(
+                                "\u2601 Running on your own server — your messages leave this phone and are processed by " +
+                                    "\u0022${state.modelDisplayName}\u0022 there.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
                     if (messages.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                             Column(
@@ -141,7 +156,11 @@ fun ChatScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "Everything runs on this device — no account or internet needed after the model is downloaded.",
+                                    if (state.source == ChatSource.CLOUD) {
+                                        "Served by your configured OpenAI-compatible endpoint."
+                                    } else {
+                                        "Everything runs on this device — no account or internet needed after the model is downloaded."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

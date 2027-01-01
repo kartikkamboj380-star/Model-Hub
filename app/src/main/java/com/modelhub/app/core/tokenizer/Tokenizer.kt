@@ -90,11 +90,46 @@ class Tokenizer(
     }
 
     fun decode(ids: IntArray): String {
-        val sb = StringBuilder()
-        return if (isSpm) decodeSpm(ids) else decodeBpe(ids, sb)
+        val text = String(decodeBytes(ids), StandardCharsets.UTF_8)
+        return if (isSpm) text.replace('▁', ' ') else text
     }
 
     fun decode(id: Int): String = decode(intArrayOf(id))
+
+    /**
+     * Raw decoded bytes WITHOUT UTF-8 finalization (byte-fallback pieces are
+     * merged, pieces are concatenated). Feed these to a [TokenStreamDecoder]
+     * so streaming text never shows transient broken characters (U+FFFD)
+     * while a multi-byte character is still arriving (brief §13).
+     */
+    fun decodeBytes(ids: IntArray): ByteArray {
+        val bytes = ArrayList<Byte>(ids.size * 4)
+        for (id in ids) {
+            if (id !in tokens.indices) continue
+            val piece = tokens[id]
+            if (isSpm) {
+                if (isBytePiece(id)) {
+                    val v = piece.substring(3, 5).toIntOrNull(16)
+                    if (v != null) bytes.add(v.toByte())
+                    continue
+                }
+                for (b in piece.toByteArray(StandardCharsets.UTF_8)) bytes.add(b)
+            } else {
+                for (ch in piece) {
+                    val byte = UNICODE_TO_BYTE[ch.toString()]
+                    if (byte != null) {
+                        bytes.add(byte.toByte())
+                    } else {
+                        for (b in ch.toString().toByteArray(StandardCharsets.UTF_8)) bytes.add(b)
+                    }
+                }
+            }
+        }
+        return ByteArray(bytes.size) { bytes[it] }
+    }
+
+    /** Incremental decoder tuned to this tokenizer's space handling. */
+    fun streamDecoder(): TokenStreamDecoder = TokenStreamDecoder(isSpm)
 
     // ------------------------------------------------------------------ SPM
 
@@ -131,22 +166,8 @@ class Tokenizer(
         }
     }
 
-    private fun decodeSpm(ids: IntArray): String {
-        val bytes = ArrayList<Byte>()
-        for (id in ids) {
-            if (id !in tokens.indices) continue
-            val piece = tokens[id]
-            val isByte = piece.length == 6 && piece.startsWith("<0x") && piece.endsWith(">")
-            if (isByte) {
-                val v = piece.substring(3, 5).toIntOrNull(16)
-                if (v != null) bytes.add(v.toByte())
-                continue
-            }
-            for (b in piece.toByteArray(StandardCharsets.UTF_8)) bytes.add(b)
-        }
-        val arr = ByteArray(bytes.size) { bytes[it] }
-        return String(arr, StandardCharsets.UTF_8).replace('▁', ' ')
-    }
+    private fun decodeSpm(ids: IntArray): String =
+        String(decodeBytes(ids), StandardCharsets.UTF_8).replace('▁', ' ')
 
     private fun isBytePiece(id: Int): Boolean {
         if (id !in tokens.indices) return false
@@ -217,20 +238,7 @@ class Tokenizer(
     }
 
     private fun decodeBpe(ids: IntArray, sb: StringBuilder): String {
-        val bytes = ArrayList<Byte>()
-        for (id in ids) {
-            if (id !in tokens.indices) continue
-            for (ch in tokens[id]) {
-                val byte = UNICODE_TO_BYTE[ch.toString()]
-                if (byte != null) {
-                    bytes.add(byte.toByte())
-                } else {
-                    for (b in ch.toString().toByteArray(StandardCharsets.UTF_8)) bytes.add(b)
-                }
-            }
-        }
-        val arr = ByteArray(bytes.size) { bytes[it] }
-        sb.append(String(arr, StandardCharsets.UTF_8))
+        sb.append(String(decodeBytes(ids), StandardCharsets.UTF_8))
         return sb.toString()
     }
 

@@ -273,7 +273,6 @@ class ModelSupportTest {
         // Unsupported-only pools return null instead of an unrunnable pick.
         assertNull(ModelSupport.pickBestQuant(listOf(file("a-q2_k.gguf", 2L))))
     }
-}
 
     @Test
     fun planCarriesRepoRevisionForPinnedDownloads() {
@@ -281,3 +280,4 @@ class ModelSupportTest {
         val plan = ModelSupport.analyze(d)
         assertEquals("9217f5db79a29953eb74d5343926648285ec7e67", plan.revision)
     }
+}

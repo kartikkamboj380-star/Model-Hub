@@ -16,6 +16,7 @@ SRC=$(find $REPO/app/src/main/java/com/modelhub/app/core -name '*.kt')
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/hf/HfModels.kt"
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadRecord.kt"
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadVerification.kt"
+SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/core/tokenizer/Utf8.kt"
 TESTS=$(find $REPO/app/src/test/java -name '*.kt')
 STUBS=$(find $HERE/stub -name '*.kt')
 

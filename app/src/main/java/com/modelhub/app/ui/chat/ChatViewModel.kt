@@ -192,6 +192,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 )
                 val generator = TextGenerator(eng, tok)
                 val generatedIds = ArrayList<Int>()
+                // Incremental UTF-8 decoding: transient broken characters
+                // (U+FFFD) can no longer appear while a multi-byte character
+                // is still streaming in (brief §13).
+                val streamDecoder = tok.streamDecoder()
+                val streamedText = StringBuilder()
                 withContext(Dispatchers.Default) {
                     generator.generate(
                         promptIds = promptIds,
@@ -201,8 +206,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         onToken = { tokenId, _ ->
                             if (tokenId !in tok.stopTokenIds) {
                                 generatedIds.add(tokenId)
-                                val textSoFar = tok.decode(generatedIds.toIntArray())
-                                updateAssistantMessage(placeholderIndex, textSoFar, isStreaming = true)
+                                streamedText.append(streamDecoder.feed(tok.decodeBytes(intArrayOf(tokenId))))
+                                updateAssistantMessage(placeholderIndex, streamedText.toString(), isStreaming = true)
                             }
                         },
                     )

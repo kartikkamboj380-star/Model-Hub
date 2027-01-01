@@ -150,9 +150,15 @@ See [docs/TECHNICAL.md](docs/TECHNICAL.md) for design details and limitations.
 - **CPU-only, pure Kotlin.** Inference is correct but slower than llama.cpp's
   native kernels — expect a few tokens/second for ~1B models on a modern phone.
   Small models (≤3B at Q4) are the practical sweet spot.
-- **Single-model chat sessions**, no conversation persistence, no image/multimodal.
-- **No streaming token healing** — partial UTF-8 at token boundaries can show
-  replacement characters mid-stream (final text is decoded correctly).
+- **No image/multimodal chat.** Text-only GGUF models with a supported tokenizer.
+- **Speed-test rating bands are uncalibrated defaults** (≥8 tok/s "Fast",
+  ≥3 tok/s "OK"). They will be calibrated once real hardware runs exist.
+- **Fit thresholds (≤45% / ≤60% of RAM) are design values, not calibrated.**
+- **No emulator/device testing has happened in CI** — everything beyond unit
+  tests and compile checks (rendering, notifications, Wi-Fi gating, speed
+  test measurements, onboarding, navigation rail) is built but untested.
+- **String resources**: onboarding and Your-phone are extracted; older screens
+  still have hardcoded English strings (follow-up).
 
 ## License caveats
 

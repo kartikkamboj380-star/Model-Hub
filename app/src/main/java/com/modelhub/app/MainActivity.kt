@@ -9,23 +9,35 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -35,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.modelhub.app.ui.chat.ChatLoadState
 import com.modelhub.app.ui.chat.ChatScreen
 import com.modelhub.app.ui.chat.ChatViewModel
 import com.modelhub.app.ui.detail.ModelDetailScreen
@@ -45,22 +58,26 @@ import com.modelhub.app.ui.downloads.DownloadsScreen
 import com.modelhub.app.ui.downloads.DownloadsViewModel
 import com.modelhub.app.ui.library.LibraryScreen
 import com.modelhub.app.ui.library.LibraryViewModel
+import com.modelhub.app.ui.onboarding.OnboardingScreen
 import com.modelhub.app.ui.settings.SettingsScreen
 import com.modelhub.app.ui.settings.SettingsViewModel
 import com.modelhub.app.ui.theme.ModelHubTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.io.File
 
 object Routes {
+    const val CHAT_TAB = "chat"
     const val DISCOVER = "discover"
+    const val LIBRARY = "library"
+    const val DOWNLOADS = "downloads"
+    const val SETTINGS = "settings"
     const val DETAIL = "detail/{modelId}"
     private const val DETAIL_ARG = "modelId"
 
     fun detail(modelId: String): String =
         "detail/${Uri.encode(modelId)}"
 
-    const val LIBRARY = "library"
-    const val DOWNLOADS = "downloads"
-    const val SETTINGS = "settings"
     const val CHAT = "chat/{path}"
     private const val CHAT_ARG = "path"
 
@@ -77,14 +94,15 @@ object Routes {
         Uri.decode(backStackEntry.arguments?.getString(CHAT_ARG) ?: "")
 }
 
+/** The four tabs (brief §6): Chat | Discover | My models | Settings. */
+private data class TopTab(val route: String, val label: String, val icon: ImageVector)
+
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            ModelHubTheme {
-                ModelHubAppRoot()
-            }
+            ModelHubAppRoot()
         }
     }
 }
@@ -93,9 +111,46 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ModelHubAppRoot() {
     val container = com.modelhub.app.ui.appContainer()
+    val scope = rememberCoroutineScope()
+
+    // Theme reacts immediately when the user changes it in Settings
+    // (brief §7.16: System default; Material You is an explicit opt-in).
+    val settingsData by container.settings.settings.collectAsStateWithLifecycle(
+        initialValue = com.modelhub.app.data.storage.AppSettingsData(),
+    )
+    ModelHubTheme(themeMode = settingsData.themeMode, matchWallpaper = settingsData.matchWallpaper) {
+        ModelHubAppContent(container)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelHubAppContent(container: com.modelhub.app.di.AppContainer) {
+    val scope = rememberCoroutineScope()
+
+    // First-run onboarding (brief §6): one flag in settings. null = still reading.
+    var onboarded by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        onboarded = container.settings.settings.first().onboardingDone
+    }
+    if (onboarded == null) return
+    if (!onboarded!!) {
+        OnboardingScreen(
+            onDone = {
+                onboarded = true
+                scope.launch { container.settings.setOnboardingDone() }
+            },
+        )
+        return
+    }
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // One ChatViewModel for the whole app: the Chat tab and chat opened from a
+    // model share the same loaded model and conversation (brief §6).
+    val chatVm: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
 
     // Ask for notification permission (Android 13+) so download progress is visible.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -111,119 +166,132 @@ private fun ModelHubAppRoot() {
         }
     }
 
-    val topLevelRoutes = setOf(Routes.DISCOVER, Routes.LIBRARY, Routes.DOWNLOADS, Routes.SETTINGS)
+    val tabs = listOf(
+        TopTab(Routes.CHAT_TAB, "Chat", Icons.Filled.Chat),
+        TopTab(Routes.DISCOVER, "Discover", Icons.Filled.Explore),
+        TopTab(Routes.LIBRARY, "My models", Icons.Filled.Storage),
+        TopTab(Routes.SETTINGS, "Settings", Icons.Filled.Settings),
+    )
+    val topLevelRoutes = tabs.map { it.route }.toSet()
 
-    Scaffold(
-        bottomBar = {
-            if (currentRoute in topLevelRoutes) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.DISCOVER,
-                        onClick = { navController.navigateTopLevel(navController, Routes.DISCOVER) },
-                        icon = { Icon(Icons.Filled.Home, contentDescription = "Discover") },
-                        label = { Text("Discover") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.LIBRARY,
-                        onClick = { navController.navigateTopLevel(navController, Routes.LIBRARY) },
-                        icon = { Icon(Icons.Filled.Storage, contentDescription = "My models") },
-                        label = { Text("My models") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.DOWNLOADS,
-                        onClick = { navController.navigateTopLevel(navController, Routes.DOWNLOADS) },
-                        icon = { Icon(Icons.Filled.Download, contentDescription = "Downloads") },
-                        label = { Text("Downloads") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.SETTINGS,
-                        onClick = { navController.navigateTopLevel(navController, Routes.SETTINGS) },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
-                        label = { Text("Settings") },
-                    )
-                }
-            }
-        }
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.DISCOVER,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Routes.DISCOVER) {
-                val vm: DiscoverViewModel = viewModel(factory = DiscoverViewModel.factory(container))
-                DiscoverScreen(
-                    viewModel = vm,
-                    onOpenModel = { modelId -> navController.navigate(Routes.detail(modelId)) },
-                )
-            }
-            composable(
-                route = Routes.DETAIL,
-                arguments = listOf(navArgument("modelId") { type = NavType.StringType }),
-            ) { entry ->
-                val modelId = Routes.modelIdFrom(entry)
-                val vm: ModelDetailViewModel = viewModel(
-                    factory = ModelDetailViewModel.factory(
-                        container.hfRepository,
-                        container.downloadRepository,
-                        container.cloudStore,
-                        { container.deviceProfile() },
-                        modelId,
-                    ),
-                )
-                ModelDetailScreen(
-                    viewModel = vm,
-                    container = container,
-                    onBack = { navController.popBackStack() },
-                    onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
-                    onOpenCloudChat = { modelId -> navController.navigate(Routes.cloudChat(modelId)) },
-                    onOpenSettings = { navController.navigateTopLevel(navController, Routes.SETTINGS) },
-                )
-            }
-            composable(Routes.LIBRARY) {
-                val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(container))
-                LibraryScreen(
-                    viewModel = vm,
-                    onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
-                    onBrowseModels = { navController.navigateTopLevel(navController, Routes.DISCOVER) },
-                )
-            }
-            composable(Routes.DOWNLOADS) {
-                val vm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory(container.downloadRepository))
-                DownloadsScreen(
-                    viewModel = vm,
-                    onBrowseModels = { navController.navigateTopLevel(navController, Routes.DISCOVER) },
-                    onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
-                )
-            }
-            composable(Routes.SETTINGS) {
-                val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
-                SettingsScreen(viewModel = vm)
-            }
-            composable(
-                route = Routes.CHAT,
-                arguments = listOf(navArgument("path") { type = NavType.StringType }),
-            ) { entry ->
-                val relativePath = Routes.chatPathFrom(entry)
-                val vm: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
-                LaunchedEffect(relativePath) {
-                    if (relativePath.startsWith("cloud:")) {
-                        vm.startCloud(relativePath.removePrefix("cloud:"))
-                    } else {
-                        vm.loadModel(File(container.modelsDir, relativePath))
+    BoxWithConstraints {
+        val wide = maxWidth >= 600.dp
+        Scaffold(
+            bottomBar = {
+                if (!wide && currentRoute in topLevelRoutes) {
+                    NavigationBar {
+                        tabs.forEach { tab ->
+                            NavigationBarItem(
+                                selected = currentRoute == tab.route,
+                                onClick = { navController.navigateTopLevel(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
                     }
                 }
-                ChatScreen(
-                    viewModel = vm,
-                    onBack = { navController.popBackStack() },
-                )
+            },
+        ) { padding ->
+            Row(modifier = Modifier.padding(padding)) {
+                if (wide && currentRoute in topLevelRoutes) {
+                    NavigationRail {
+                        tabs.forEach { tab ->
+                            NavigationRailItem(
+                                selected = currentRoute == tab.route,
+                                onClick = { navController.navigateTopLevel(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.DISCOVER,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    composable(Routes.CHAT_TAB) {
+                        ChatScreen(
+                            viewModel = chatVm,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.DISCOVER) {
+                        val vm: DiscoverViewModel = viewModel(factory = DiscoverViewModel.factory(container))
+                        DiscoverScreen(
+                            viewModel = vm,
+                            onOpenModel = { modelId -> navController.navigate(Routes.detail(modelId)) },
+                        )
+                    }
+                    composable(
+                        route = Routes.DETAIL,
+                        arguments = listOf(navArgument("modelId") { type = NavType.StringType }),
+                    ) { entry ->
+                        val modelId = Routes.modelIdFrom(entry)
+                        val vm: ModelDetailViewModel = viewModel(
+                            factory = ModelDetailViewModel.factory(
+                                container.hfRepository,
+                                container.downloadRepository,
+                                container.cloudStore,
+                                { container.deviceProfile() },
+                                modelId,
+                            ),
+                        )
+                        ModelDetailScreen(
+                            viewModel = vm,
+                            container = container,
+                            onBack = { navController.popBackStack() },
+                            onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
+                            onOpenCloudChat = { modelId -> navController.navigate(Routes.cloudChat(modelId)) },
+                            onOpenSettings = { navController.navigateTopLevel(Routes.SETTINGS) },
+                        )
+                    }
+                    composable(Routes.LIBRARY) {
+                        val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(container))
+                        LibraryScreen(
+                            viewModel = vm,
+                            onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
+                            onBrowseModels = { navController.navigateTopLevel(Routes.DISCOVER) },
+                            onOpenDownloads = { navController.navigateTopLevel(Routes.DOWNLOADS) },
+                        )
+                    }
+                    composable(Routes.DOWNLOADS) {
+                        val vm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory(container.downloadRepository))
+                        DownloadsScreen(
+                            viewModel = vm,
+                            onBrowseModels = { navController.navigateTopLevel(Routes.DISCOVER) },
+                            onOpenChat = { relativePath -> navController.navigate(Routes.chat(relativePath)) },
+                        )
+                    }
+                    composable(Routes.SETTINGS) {
+                        val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
+                        SettingsScreen(viewModel = vm)
+                    }
+                    composable(
+                        route = Routes.CHAT,
+                        arguments = listOf(navArgument("path") { type = NavType.StringType }),
+                    ) { entry ->
+                        val relativePath = Routes.chatPathFrom(entry)
+                        LaunchedEffect(relativePath) {
+                            if (relativePath.startsWith("cloud:")) {
+                                chatVm.startCloud(relativePath.removePrefix("cloud:"))
+                            } else {
+                                chatVm.loadModel(File(container.modelsDir, relativePath))
+                            }
+                        }
+                        ChatScreen(
+                            viewModel = chatVm,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun NavHostController.navigateTopLevel(navController: NavHostController, route: String) {
-    navController.navigate(route) {
+private fun NavHostController.navigateTopLevel(route: String) {
+    navigate(route) {
         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,12 +53,22 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenChat: (String) -> Unit,
     onBrowseModels: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<LibraryModelUi?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("My models") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("My models") },
+                actions = {
+                    IconButton(onClick = onOpenDownloads) {
+                        Icon(Icons.Filled.Download, contentDescription = "Downloads")
+                    }
+                },
+            )
+        }
     ) { padding ->
         Column(
             modifier = Modifier

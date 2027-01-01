@@ -8,8 +8,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.modelhub.app.core.compat.DeviceProfile
 import com.modelhub.app.data.cloud.CloudEndpointStore
+import com.modelhub.app.data.storage.AnswerStyle
 import com.modelhub.app.data.storage.AppSettingsData
 import com.modelhub.app.data.storage.ContextChoice
+import com.modelhub.app.data.storage.ThemeMode
 import com.modelhub.app.di.AppContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,6 +123,23 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setContextChoice(value: ContextChoice) {
         viewModelScope.launch { container.settings.setContextChoice(value) }
+    }
+
+    fun setThemeMode(value: ThemeMode) {
+        viewModelScope.launch { container.settings.setThemeMode(value) }
+    }
+
+    fun setMatchWallpaper(value: Boolean) {
+        viewModelScope.launch { container.settings.setMatchWallpaper(value) }
+    }
+
+    /** Applies an answer-style preset (temperature/top-p/top-k in one shot). */
+    fun setAnswerStyle(value: AnswerStyle) {
+        viewModelScope.launch { container.settings.setAnswerStyle(value) }
+    }
+
+    fun setWifiOnlyDownloads(value: Boolean) {
+        viewModelScope.launch { container.settings.setWifiOnlyDownloads(value) }
     }
 
     fun deleteAllModels() {

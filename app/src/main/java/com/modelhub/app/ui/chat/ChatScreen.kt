@@ -156,7 +156,12 @@ fun ChatScreen(
             when (val state = loadState) {
                 ChatLoadState.Idle -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No model loaded. Go back and tap Chat on a model.")
+                        Text(
+                        "No model loaded yet. Pick a model in My models or Discover, then tap Chat.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
                     }
                 }
                 ChatLoadState.Loading -> LoadingState("Loading model into memory…")

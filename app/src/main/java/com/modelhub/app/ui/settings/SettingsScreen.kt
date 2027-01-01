@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import android.os.Build
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -20,8 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -38,7 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.AppLogo
+import com.modelhub.app.data.storage.AnswerStyle
 import com.modelhub.app.data.storage.ContextChoice
+import com.modelhub.app.data.storage.ThemeMode
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,6 +96,95 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     } else {
                         Text("Loading device info…")
                     }
+                }
+            }
+
+            SectionTitle("Appearance")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Theme", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.themeMode == ThemeMode.SYSTEM,
+                            onClick = { viewModel.setThemeMode(ThemeMode.SYSTEM) },
+                            label = { Text(ThemeMode.SYSTEM.label) },
+                            leadingIcon = chipCheck(settings.themeMode == ThemeMode.SYSTEM),
+                        )
+                        FilterChip(
+                            selected = settings.themeMode == ThemeMode.LIGHT,
+                            onClick = { viewModel.setThemeMode(ThemeMode.LIGHT) },
+                            label = { Text(ThemeMode.LIGHT.label) },
+                            leadingIcon = chipCheck(settings.themeMode == ThemeMode.LIGHT),
+                        )
+                        FilterChip(
+                            selected = settings.themeMode == ThemeMode.DARK,
+                            onClick = { viewModel.setThemeMode(ThemeMode.DARK) },
+                            label = { Text(ThemeMode.DARK.label) },
+                            leadingIcon = chipCheck(settings.themeMode == ThemeMode.DARK),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Match phone wallpaper", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Use the colours from your wallpaper (Material You). Fit colours stay the same either way.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.matchWallpaper,
+                            onCheckedChange = { viewModel.setMatchWallpaper(it) },
+                            enabled = Build.VERSION.SDK_INT >= 31,
+                        )
+                    }
+                }
+            }
+
+            SectionTitle("How the model answers")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnswerStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = settings.answerStyle == style,
+                                onClick = { viewModel.setAnswerStyle(style) },
+                                label = { Text(style.label) },
+                                leadingIcon = chipCheck(settings.answerStyle == style),
+                            )
+                        }
+                    }
+                    Text(
+                        styleDescription(settings.answerStyle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SectionTitle("Downloads")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Download only on Wi-Fi", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Model files are large. Downloads wait for Wi-Fi by default.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.wifiOnlyDownloads,
+                        onCheckedChange = { viewModel.setWifiOnlyDownloads(it) },
+                    )
                 }
             }
 
@@ -160,7 +256,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 OutlinedButton(onClick = { viewModel.clearCloudEndpoint() }) { Text("Remove server") }
             }
 
-            SectionTitle("Generation")
+            SectionTitle("Advanced generation")
             Text(
                 "These apply to new chats. Lower temperature = more deterministic; 0 = greedy.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -316,4 +412,19 @@ private fun LabeledSlider(
             valueRange = valueRange,
         )
     }
+}
+
+
+@Composable
+private fun chipCheck(selected: Boolean): (@Composable () -> Unit)? =
+    if (selected) {
+        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+    } else {
+        null
+    }
+
+private fun styleDescription(style: AnswerStyle): String = when (style) {
+    AnswerStyle.PRECISE -> "Sticks close to what you asked. Less random (temperature 0.3)."
+    AnswerStyle.BALANCED -> "Everyday answers: grounded but natural (temperature 0.7)."
+    AnswerStyle.CREATIVE -> "More varied and inventive answers (temperature 1.0)."
 }

@@ -132,7 +132,8 @@ class HfApiClientMockServerTest {
         cdnServer.stop()
     }
 
-    private fun client(withToken: String? = null): HfApiClient = HfApiClient(tokenProvider = { withToken })
+    private fun client(withToken: String? = null): HfApiClient =
+        HfApiClient(tokenProvider = { withToken }, baseUrl = apiUrl)
 
     // ---- error mapping ----
 
@@ -202,15 +203,18 @@ class HfApiClientMockServerTest {
     // ---- token rule (pure + end-to-end) ----
 
     @Test
-    fun authIsOnlySentToHuggingFaceHosts() {
-        val c = client(withToken = "hf_secret_token")
-        // The single rule both connection paths use:
-        assertTrue(c.shouldSendAuthTo("https://huggingface.co/a/b/resolve/main/f.gguf"))
-        assertTrue(c.shouldSendAuthTo("https://huggingface.co/api/models?x=1"))
-        // CDN hosts and arbitrary redirect targets must NOT receive the token.
-        assertEquals(false, c.shouldSendAuthTo("https://cdn-lfs.huggingface.co/repo/9217f5db/f.gguf"))
-        assertEquals(false, c.shouldSendAuthTo("http://127.0.0.1:9999/file.gguf"))
-        assertEquals(false, c.shouldSendAuthTo("https://evil.example.com/steal"))
+    fun authIsOnlySentToTheApiHost() {
+        // The single rule both connection paths use: only the configured API
+        // host (huggingface.co in production) receives the token.
+        val production = HfApiClient(tokenProvider = { "hf_secret_token" })
+        assertTrue(production.shouldSendAuthTo("https://huggingface.co/a/b/resolve/main/f.gguf"))
+        assertTrue(production.shouldSendAuthTo("https://huggingface.co/api/models?x=1"))
+        assertEquals(false, production.shouldSendAuthTo("https://cdn-lfs.huggingface.co/repo/9217f5db/f.gguf"))
+        assertEquals(false, production.shouldSendAuthTo("https://evil.example.com/steal"))
+        val mocked = client(withToken = "hf_secret_token")
+        assertTrue(mocked.shouldSendAuthTo("$apiUrl/api/models?x=1"))
+        assertEquals(false, mocked.shouldSendAuthTo(cdnUrl))
+        assertEquals(false, mocked.shouldSendAuthTo("https://evil.example.com/steal"))
     }
 
     @Test

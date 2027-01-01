@@ -25,7 +25,10 @@ import java.nio.charset.StandardCharsets
  */
 class HfApiClient(
     private val tokenProvider: () -> String?,
+    /** Override for tests (mock servers); defaults to the real Hub. */
+    private val baseUrl: String = BASE,
 ) {
+    private val base = baseUrl.trimEnd('/')
     data class SearchPage(
         val models: List<HfModelSummary>,
         val nextCursorUrl: String?,
@@ -39,7 +42,7 @@ class HfApiClient(
         cursorUrl: String? = null,
     ): SearchPage = withContext(Dispatchers.IO) {
         val url = cursorUrl ?: buildString {
-            append("$BASE/api/models")
+            append("$base/api/models")
             val params = ArrayList<Pair<String, String>>()
             if (query.isNotBlank()) params.add("search" to query)
             if (!pipelineTag.isNullOrBlank()) params.add("pipeline_tag" to pipelineTag)
@@ -61,7 +64,7 @@ class HfApiClient(
     }
 
     suspend fun getModelDetail(modelId: String): HfModelDetail = withContext(Dispatchers.IO) {
-        val url = "$BASE/api/models/${encodePath(modelId)}?blobs=true"
+        val url = "$base/api/models/${encodePath(modelId)}?blobs=true"
         val (body, _) = getJson(url, notFoundId = modelId)
         val json = try {
             JSONObject(body)
@@ -77,7 +80,7 @@ class HfApiClient(
      * response so a file cannot change underneath a resumed download.
      */
     fun resolveUrl(modelId: String, filename: String, revision: String? = null): String =
-        "$BASE/${encodePath(modelId)}/resolve/${encodePath(revision?.takeIf { it.isNotBlank() } ?: "main")}/${encodePath(filename)}"
+        "$base/${encodePath(modelId)}/resolve/${encodePath(revision?.takeIf { it.isNotBlank() } ?: "main")}/${encodePath(filename)}"
 
     /**
      * Opens a connection for a (possibly resumed) file download, following up
@@ -137,7 +140,7 @@ class HfApiClient(
      * Internal (visible to unit tests): this is the single rule both the
      * download and the JSON paths use, verified by test.
      */
-    internal fun shouldSendAuthTo(url: String): Boolean = sameHost(url, BASE)
+    internal fun shouldSendAuthTo(url: String): Boolean = sameHost(url, base)
 
     private fun getJson(url: String, notFoundId: String? = null): Pair<String, Map<String, String>> {
         val conn = try {
@@ -148,7 +151,7 @@ class HfApiClient(
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", USER_AGENT)
-                // Same rule as downloads: the token never leaves huggingface.co.
+                // Same rule as downloads: the token never leaves the API host.
                 if (shouldSendAuthTo(url)) {
                     tokenProvider()?.takeIf { it.isNotBlank() }?.let {
                         setRequestProperty("Authorization", "Bearer $it")

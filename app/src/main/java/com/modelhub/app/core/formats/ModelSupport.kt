@@ -3,6 +3,7 @@ package com.modelhub.app.core.formats
 import com.modelhub.app.data.hf.HfFileInfo
 import com.modelhub.app.data.hf.HfModelDetail
 import com.modelhub.app.data.hf.QuantLabels
+import com.modelhub.app.core.gguf.QuantSupport
 import com.modelhub.app.core.inference.ModelConfig
 
 /**
@@ -92,11 +93,12 @@ data class ModelPlan(
  */
 object ModelSupport {
 
-    /** Ordered best-first quantization preference for single-file GGUF picks. */
-    val QUANT_PREFERENCE = listOf(
-        "Q4_K_M", "Q5_K_M", "Q4_K_S", "Q4_K", "IQ4_XS", "Q5_0", "Q4_0", "Q6_K",
-        "Q3_K_M", "IQ3_M", "Q8_0", "Q3_K_S", "IQ2_M", "Q2_K", "IQ1_M", "F16", "BF16", "F32",
-    )
+    /**
+     * Ordered best-first preference among SUPPORTED quants only (single source:
+     * QuantSupport). Unsupported quants (IQ*, Q2_K, Q3_K) are never suggested
+     * and never offered for download — the engine cannot run them.
+     */
+    val QUANT_PREFERENCE: List<String> get() = QuantSupport.SUPPORTED_LABELS
 
     /** Repos commonly mix formats; GGUF is what the bundled runtime serves best. */
     private val FORMAT_PRIORITY = listOf(ModelFormat.GGUF, ModelFormat.SAFETENSORS, ModelFormat.ONNX, ModelFormat.TFLITE, ModelFormat.PYTORCH)
@@ -204,13 +206,14 @@ object ModelSupport {
         val isSharded = selection.sharded
         val plannedWeights = selection.files
         val quantLabel = selection.quantLabel
+        val quantSupported = !isSharded && quantLabel != null && QuantSupport.isSupported(quantLabel)
 
         val planned = ArrayList<PlannedFile>()
         plannedWeights.sortedBy { it.filename }.forEach {
             planned.add(PlannedFile(it.filename, it.sizeBytes, it.sha256, required = true, role = FileRole.WEIGHTS))
         }
-        projectors.forEach {
-            planned.add(PlannedFile(it.filename, it.sizeBytes, it.sha256, required = false, role = FileRole.PROJECTOR))
+        if (planned.isEmpty() && !isSharded) {
+            // No runnable quant: nothing is downloadable (brief §10/§11).
         }
 
         val otherFiles = detail.files.map { it.filename }.toSet() - planned.map { it.filename }.toSet()
@@ -218,35 +221,39 @@ object ModelSupport {
         val arch = detail.ggufArchitecture
         val archSupported = arch == null || arch.lowercase() in ModelConfig.SUPPORTED_ARCHITECTURES
         val runtime = RuntimeKind.LOCAL_GGUF
-        // The bundled runtime loads a single GGUF file end-to-end. Sharded
-        // downloads are fine, but they cannot be executed locally yet — say so.
+        // One support list decides everything (brief §10): a version is offered
+        // only when architecture AND quantization AND single-file shape are all
+        // supported by the loader. Anything else is "Not supported" and the UI
+        // shows the reason with NO Download button.
         val support = when {
-            !archSupported -> SupportLevel.DOWNLOADABLE_NOT_RUNNABLE
-            isSharded -> SupportLevel.DOWNLOADABLE_NOT_RUNNABLE
+            !archSupported -> SupportLevel.NOT_SUPPORTED
+            isSharded -> SupportLevel.NOT_SUPPORTED
+            !quantSupported -> SupportLevel.NOT_SUPPORTED
             else -> SupportLevel.SUPPORTED_LOCALLY
         }
 
-        reasons.add("Weights are GGUF — downloaded into the model's own folder.")
+        reasons.add("Weights are GGUF (llama.cpp format).")
         if (isSharded) {
             reasons.add(
-                "Weights are sharded across ${plannedWeights.size} files; all shards are downloaded and kept together. " +
-                    "Note: the built-in runtime currently executes single-file GGUFs only, so this model is download-only for now."
+                "Weights are split across ${weights.size} shard files; the built-in runtime loads a single .gguf file, so split models are not supported yet."
             )
         }
-        if (arch != null) {
-            if (archSupported) {
-                reasons.add("Architecture '$arch' is supported by the local runtime (${ModelConfig.SUPPORTED_ARCHITECTURES.sorted().joinToString(", ")}).")
-            } else {
-                reasons.add(
-                    "Architecture '$arch' is NOT in the built-in runtime's supported list " +
-                        "(${ModelConfig.SUPPORTED_ARCHITECTURES.sorted().joinToString(", ")}), so the file can be downloaded but not run on this phone."
-                )
-            }
-        } else {
-            reasons.add("Architecture is detected from the GGUF header at load time.")
+        if (arch != null && !archSupported) {
+            reasons.add(
+                "Architecture '$arch' is not supported (supported: ${ModelConfig.SUPPORTED_ARCHITECTURES.sorted().joinToString(", ")})."
+            )
+        }
+        if (!quantSupported && !isSharded) {
+            reasons.add(
+                "Quantization ${quantLabel ?: "?"} is not supported by the built-in engine. Supported: " +
+                    QuantSupport.SUPPORTED_LABELS.joinToString(", ") + "."
+            )
+        }
+        if (archSupported && quantSupported && !isSharded) {
+            reasons.add("Architecture ${arch ?: "(detected at load time)"} and quantization $quantLabel run on this phone via the built-in engine.")
         }
         if (projectors.isNotEmpty()) {
-            reasons.add("Vision projector (mmproj) files are optional extras for multimodal use.")
+            reasons.add("Vision projector (mmproj) files are not chat models and are not offered for chat.")
         }
 
         return ModelPlan(
@@ -254,20 +261,20 @@ object ModelSupport {
             format = ModelFormat.GGUF,
             runtime = runtime,
             support = support,
-            plannedFiles = planned,
+            plannedFiles = if (support == SupportLevel.SUPPORTED_LOCALLY) planned else emptyList(),
             otherFiles = otherFiles.toList(),
             totalPlanBytes = planned.sumOf { it.sizeBytes ?: 0L },
             quantLabel = quantLabel,
             isSharded = isSharded,
-            shardCount = plannedWeights.size,
+            shardCount = selection.shardCount,
             architecture = arch,
-            primaryFilename = if (isSharded) null else plannedWeights.firstOrNull()?.filename,
+            primaryFilename = if (support == SupportLevel.SUPPORTED_LOCALLY) plannedWeights.firstOrNull()?.filename else null,
             cloudCapable = cloudCapableOf(detail),
             reasons = reasons,
         )
     }
 
-    private data class GgufSelection(val files: List<HfFileInfo>, val quantLabel: String?, val sharded: Boolean)
+    private data class GgufSelection(val files: List<HfFileInfo>, val quantLabel: String?, val sharded: Boolean, val shardCount: Int = 1)
 
     /** Multi-shard groups win (all shards are one model); otherwise best single quant. */
     private fun selectGgufWeights(weights: List<HfFileInfo>): GgufSelection {
@@ -283,23 +290,29 @@ object ModelSupport {
         }
         val multi = groups.entries.filter { it.value.size > 1 }.maxByOrNull { it.value.size }
         return if (multi != null) {
-            GgufSelection(multi.value.sortedBy { it.filename }, QuantLabels.fromFilename(multi.key), true)
+            GgufSelection(emptyList(), QuantLabels.fromFilename(multi.key), true, multi.value.size)
         } else {
             val pool = singles.ifEmpty { groups.values.flatten() }
             val pick = pickBestQuant(pool)
-            GgufSelection(listOf(pick), pick.quantLabel, false)
+            if (pick == null) GgufSelection(emptyList(), pool.firstOrNull()?.quantLabel, false, 1)
+            else GgufSelection(listOf(pick), pick.quantLabel, false, 1)
         }
     }
 
-    /** Deterministic best-quant pick: preference order first, then smallest size. */
-    fun pickBestQuant(weights: List<HfFileInfo>): HfFileInfo {
-        return weights.minWithOrNull(
+    /**
+     * Deterministic best-quant pick among SUPPORTED quants; null when the repo
+     * only offers quants this engine cannot run (=> no download is offered).
+     */
+    fun pickBestQuant(weights: List<HfFileInfo>): HfFileInfo? {
+        val pool = weights.filter { QuantSupport.isSupported(it.quantLabel) }
+        if (pool.isEmpty()) return null
+        return pool.minWithOrNull(
             compareBy(
-                { f -> f.quantLabel?.let { QUANT_PREFERENCE.indexOf(it).let { i -> if (i >= 0) i else QUANT_PREFERENCE.size } } ?: QUANT_PREFERENCE.size },
+                { f -> f.quantLabel?.let { QuantSupport.preferenceIndex(it) } ?: QuantSupport.SUPPORTED_LABELS.size },
                 { f -> f.sizeBytes ?: Long.MAX_VALUE },
                 { f -> f.filename },
             )
-        ) ?: weights.first()
+        )
     }
 
     // ---- Transformers-family formats (Safetensors / ONNX / TFLite / PyTorch) ----

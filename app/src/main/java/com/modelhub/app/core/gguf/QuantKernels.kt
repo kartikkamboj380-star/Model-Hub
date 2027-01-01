@@ -503,3 +503,27 @@ object QuantKernels {
         )
     }
 }
+
+/**
+ * THE single source of truth for which quantization labels this build can
+ * actually load and run. The UI (variant rows, suggested version), the
+ * download planner (ModelSupport) and the loader (GgmlType) all read this —
+ * the app must never offer a download the engine cannot run.
+ * (Brief §10: this closes the IQ / Q2_K / Q3_K download-then-fail gap.)
+ */
+object QuantSupport {
+    /** Filename quantization labels that are loadable, ordered best-first for suggestions. */
+    val SUPPORTED_LABELS: List<String> = listOf(
+        "Q4_K_M", "Q5_K_M", "Q4_K_S", "Q4_K", "Q5_0", "Q4_0", "Q6_K", "Q8_0", "Q5_K_S", "Q5_1", "F16", "BF16", "F32",
+    )
+
+    private val supportedSet = SUPPORTED_LABELS.toSet()
+
+    fun isSupported(label: String?): Boolean = label != null && label in supportedSet
+
+    /** Preference order used when suggesting one version (already filtered to supported). */
+    fun preferenceIndex(label: String): Int {
+        val i = SUPPORTED_LABELS.indexOf(label)
+        return if (i >= 0) i else SUPPORTED_LABELS.size
+    }
+}

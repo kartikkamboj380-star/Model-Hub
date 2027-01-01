@@ -84,13 +84,14 @@ class ModelSupportTest {
         val plan = ModelSupport.analyze(d)
         assertTrue(plan.isSharded)
         assertEquals(3, plan.shardCount)
-        assertEquals(3, plan.plannedFiles.count { it.role == FileRole.WEIGHTS && it.required })
-        assertEquals(1, plan.plannedFiles.count { it.role == FileRole.PROJECTOR && !it.required })
-        assertEquals(32_000_000_000L, plan.requiredBytes)
-        // Honest: single-file runtime cannot execute sharded weights yet.
-        assertEquals(SupportLevel.DOWNLOADABLE_NOT_RUNNABLE, plan.support)
+        // Honest (brief §10): the engine loads single .gguf files only, so a
+        // sharded model is NOT supported and NO download is offered.
+        assertEquals(SupportLevel.NOT_SUPPORTED, plan.support)
+        assertTrue(plan.plannedFiles.isEmpty())
+        assertEquals(0L, plan.requiredBytes)
         assertNull(plan.primaryFilename)
-        assertTrue(plan.reasons.any { it.contains("sharded") })
+        assertTrue(plan.reasons.any { it.contains("split across") })
+        assertTrue(plan.reasons.any { it.contains("not supported yet") })
     }
 
     @Test
@@ -98,8 +99,44 @@ class ModelSupportTest {
         val d = detail("test/gemma-gguf", listOf(file("gemma-2b-q4_k_m.gguf")), ggufArch = "gemma")
         val plan = ModelSupport.analyze(d)
         assertEquals(ModelFormat.GGUF, plan.format)
-        assertEquals(SupportLevel.DOWNLOADABLE_NOT_RUNNABLE, plan.support)
-        assertTrue(plan.reasons.any { it.contains("gemma") && it.contains("not", ignoreCase = true) })
+        assertEquals(SupportLevel.NOT_SUPPORTED, plan.support)
+        assertTrue(plan.plannedFiles.isEmpty())
+        assertTrue(plan.reasons.any { it.contains("gemma") })
+    }
+
+    @Test
+    fun unsupportedQuantizationOffersNoDownload() {
+        val d = detail(
+            "test/iq-model",
+            listOf(
+                file("model-IQ4_XS.gguf", 300_000_000L),
+                file("model-Q2_K.gguf", 250_000_000L),
+            ),
+        )
+        val plan = ModelSupport.analyze(d)
+        assertEquals(ModelFormat.GGUF, plan.format)
+        assertEquals(SupportLevel.NOT_SUPPORTED, plan.support)
+        assertTrue(plan.plannedFiles.isEmpty())
+        assertNull(plan.primaryFilename)
+        assertTrue(plan.reasons.any { it.contains("not supported", ignoreCase = true) })
+        // The suggested-quant picker must refuse the unsupported pool entirely.
+        assertNull(ModelSupport.pickBestQuant(d.files))
+    }
+
+    @Test
+    fun supportedQuantAmongMixedRepoIsPicked() {
+        val d = detail(
+            "test/mixed-quants",
+            listOf(
+                file("a-IQ4_XS.gguf", 100L),
+                file("a-q4_k_m.gguf", 400L),
+                file("a-q6_k.gguf", 600L),
+            ),
+        )
+        assertEquals("a-q4_k_m.gguf", ModelSupport.pickBestQuant(d.files)!!.filename)
+        val plan = ModelSupport.analyze(d)
+        assertEquals(SupportLevel.SUPPORTED_LOCALLY, plan.support)
+        assertEquals(listOf("a-q4_k_m.gguf"), plan.plannedFiles.map { it.filename })
     }
 
     @Test
@@ -116,7 +153,7 @@ class ModelSupportTest {
         val d = detail("test/mistral-gguf", listOf(file("mistral-7b-q4_0.gguf", 4_000_000_000L)), ggufArch = null)
         val plan = ModelSupport.analyze(d)
         assertEquals(SupportLevel.SUPPORTED_LOCALLY, plan.support)
-        assertTrue(plan.reasons.any { it.contains("detected from the GGUF header") })
+        assertTrue(plan.reasons.any { it.contains("detected at load time") })
     }
 
     // ---- Transformers-family formats ----
@@ -228,12 +265,11 @@ class ModelSupportTest {
             file("a-f16.gguf", 9L),
             file("a-q8_0.gguf", 8L),
             file("a-q4_k_m.gguf", 4L),
-            file("a-q2_k.gguf", 2L),
         )
-        assertEquals("a-q4_k_m.gguf", ModelSupport.pickBestQuant(weights).filename)
+        assertEquals("a-q4_k_m.gguf", ModelSupport.pickBestQuant(weights)!!.filename)
         val noQ4 = weights.filter { !it.filename.contains("q4_k_m") }
-        assertEquals("a-q8_0.gguf", ModelSupport.pickBestQuant(noQ4).filename)
-        val onlySmall = listOf(file("a-q2_k.gguf", 2L), file("a-q8_0.gguf", 8L))
-        assertEquals("a-q8_0.gguf", ModelSupport.pickBestQuant(onlySmall).filename)
+        assertEquals("a-q8_0.gguf", ModelSupport.pickBestQuant(noQ4)!!.filename)
+        // Unsupported-only pools return null instead of an unrunnable pick.
+        assertNull(ModelSupport.pickBestQuant(listOf(file("a-q2_k.gguf", 2L))))
     }
 }

@@ -39,13 +39,13 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./.github/scripts/gradle-run.sh testDebugUnitTest
 
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./.github/scripts/gradle-run.sh assembleDebug
 
       - name: Assemble instrumented tests (compile check)
-        run: ./gradlew assembleDebugAndroidTest --stacktrace
+        run: ./.github/scripts/gradle-run.sh assembleDebugAndroidTest
 
       - name: Lint (informational)
         continue-on-error: true

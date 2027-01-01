@@ -33,11 +33,11 @@ class HfApiClientMockServerTest {
 
         // API JSON endpoints
         server.createContext("/api/models") { ex ->
-            val path = ex.requestURI.path + "?" + (ex.requestURI.rawQuery ?: "")
-            lastAuth.set(ex.requestHeaders.getFirst("Authorization"))
+            val path = ex.getRequestURI().path + "?" + (ex.getRequestURI().rawQuery ?: "")
+            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
             val linkHeader = ex.responseHeaders
             if (path.contains("page=1")) {
-                ex.responseHeaders.add("Link", "<${baseUrl}/api/models?page=2&limit=2>; rel=\"next\"")
+                ex.getResponseHeaders().add("Link", "<${baseUrl}/api/models?page=2&limit=2>; rel=\"next\"")
                 respond(ex, 200, """[{"id":"a/b","downloads":5}]""")
             } else {
                 respond(ex, 200, """[{"id":"c/d","downloads":6}]""")
@@ -48,21 +48,21 @@ class HfApiClientMockServerTest {
         server.createContext("/api/models/gated401") { ex -> respond(ex, 401, """{"error":"auth"}""") }
         server.createContext("/api/models/forbidden403") { ex -> respond(ex, 403, """{"error":"gated"}""") }
         server.createContext("/api/models/rate429") { ex ->
-            ex.responseHeaders.add("Retry-After", "7")
+            ex.getResponseHeaders().add("Retry-After", "7")
             respond(ex, 429, """{"error":"slow down"}""")
         }
         server.createContext("/api/models/boom500") { ex -> respond(ex, 500, "oops") }
 
         // Download endpoint: records Range, 302s to the "CDN" path on the same port
         server.createContext("/big/repo/resolve/main/file.gguf") { ex ->
-            lastRange.set(ex.requestHeaders.getFirst("Range"))
-            lastAuth.set(ex.requestHeaders.getFirst("Authorization"))
-            ex.responseHeaders.add("Location", "${baseUrl}/cdn/file.gguf")
+            lastRange.set(ex.getRequestHeaders().getFirst("Range"))
+            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
+            ex.getResponseHeaders().add("Location", "${baseUrl}/cdn/file.gguf")
             respond(ex, 302, "")
         }
         server.createContext("/cdn/file.gguf") { ex ->
-            lastRange.set(ex.requestHeaders.getFirst("Range"))
-            lastAuth.set(ex.requestHeaders.getFirst("Authorization"))
+            lastRange.set(ex.getRequestHeaders().getFirst("Range"))
+            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
             respond(ex, 200, "GGUF-payload")
         }
         server.start()

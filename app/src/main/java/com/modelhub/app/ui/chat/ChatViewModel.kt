@@ -21,7 +21,11 @@ import com.modelhub.app.core.tokenizer.ChatTemplates
 import com.modelhub.app.core.tokenizer.Tokenizer
 import com.modelhub.app.core.tokenizer.UnsupportedTokenizerException
 import com.modelhub.app.data.chat.Conversation
-import com.modelhub.app.data.chat.ConversationTitles
+import com.modelhub.app.data.speed.SpeedTestCollector
+import com.modelhub.app.data.speed.SpeedTestResult
+import com.modelhub.app.data.chat.Conversation
+import com.modelhub.app.data.speed.SpeedTestCollector
+import com.modelhub.app.data.speed.SpeedTestResultTitles
 import com.modelhub.app.data.chat.StoredMessage
 import com.modelhub.app.data.storage.AppSettingsData
 import com.modelhub.app.data.storage.ContextChoice
@@ -48,6 +52,14 @@ data class ChatUiMessage(
     val interrupted: Boolean = false,
 )
 
+/** Speed test (brief §7.15): measured numbers only, never a prediction. */
+sealed interface SpeedTestState {
+    data object Idle : SpeedTestState
+    data object Running : SpeedTestState
+    data class Done(val result: SpeedTestResult) : SpeedTestState
+    data class Failed(val message: String) : SpeedTestState
+}
+
 sealed interface ChatLoadState {
     data object Idle : ChatLoadState
     data object Loading : ChatLoadState
@@ -72,6 +84,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     var isGenerating by mutableStateOf(false)
         private set
 
+    var speedTestState by mutableStateOf<SpeedTestState>(SpeedTestState.Idle)
+        private set
+
     var loadedFile: File? = null
         private set
 
@@ -87,6 +102,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     // app and History reloads the model that produced them.
     private var conversationId: String? = null
     private var pendingRestore: List<ChatUiMessage>? = null
+    private var loadStartedAtMillis: Long = 0
+    private var lastLoadMillis: Long? = null
 
     /**
      * Cloud chat: the model runs on the user's own OpenAI-compatible server.
@@ -134,6 +151,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private fun startLoad(path: File) {
         stopGeneration()
         closeEngine()
+        loadStartedAtMillis = System.currentTimeMillis()
         loadState = ChatLoadState.Loading
         messages = emptyList()
         container.loadGuard.markLoading(path.absolutePath)
@@ -161,6 +179,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 chatTemplate = prepared.template
                 loadedFile = path
                 container.loadGuard.markSuccess(path.absolutePath)
+                lastLoadMillis = System.currentTimeMillis() - loadStartedAtMillis
                 loadState = ChatLoadState.Ready(prepared.displayName, 0, prepared.contextMax)
                 restoreForCurrentKey()
             } catch (e: CancellationException) {
@@ -440,6 +459,80 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         messages = existing.messages.map { m -> toUiMessage(m) }
     }
 
+    /**
+     * Speed test (brief §7.15): generates a fixed number of tokens from a
+     * fixed prompt and reports measured load, time-to-first-token and
+     * tokens/s. Nothing here is predicted; the model must already be loaded.
+     */
+    fun runSpeedTest() {
+        val eng = engine ?: run {
+            speedTestState = SpeedTestState.Failed("Load a model first.")
+            return
+        }
+        val tok = tokenizer ?: run {
+            speedTestState = SpeedTestState.Failed("Load a model first.")
+            return
+        }
+        if (isGenerating) return
+        val loaded = loadedFile
+        if (loaded == null) {
+            speedTestState = SpeedTestState.Failed("Load a model first.")
+            return
+        }
+        speedTestState = SpeedTestState.Running
+        viewModelScope.launch {
+            try {
+                val settings = container.settings.settings.first()
+                val collector = SpeedTestCollector()
+                collector.markStart()
+                // The model is already in memory: load time comes from the
+                // last real load, not from this run.
+                collector.markLoaded()
+                val promptIds = tok.encode(SPEED_TEST_PROMPT, addSpecial = true)
+                val sampler = Samplers.create(
+                    temperature = settings.temperature,
+                    topK = settings.topK,
+                    topP = settings.topP,
+                    seed = null,
+                )
+                val generator = TextGenerator(eng, tok)
+                var tokens = 0
+                withContext(Dispatchers.Default) {
+                    generator.generate(
+                        promptIds = promptIds,
+                        maxNewTokens = SPEED_TEST_TOKENS,
+                        sampler = sampler,
+                        isCancelled = { false },
+                        onToken = { _, _ ->
+                            tokens++
+                            collector.markToken()
+                        },
+                    )
+                }
+                val measured = collector.build(
+                    modelName = loaded.name,
+                    modelPath = loaded.absolutePath,
+                    sizeBytes = loaded.length(),
+                    prompt = SPEED_TEST_PROMPT,
+                ) ?: run {
+                    speedTestState = SpeedTestState.Failed("No tokens generated.")
+                    return@launch
+                }
+                val result = lastLoadMillis?.let { measured.copy(loadMillis = it) } ?: measured
+                container.speedTests.save(result)
+                speedTestState = SpeedTestState.Done(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                speedTestState = SpeedTestState.Failed("Speed test failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun clearSpeedTest() {
+        speedTestState = SpeedTestState.Idle
+    }
+
     fun clearChat() {
         stopGeneration()
         container.conversations.delete(conversationId.orEmpty())
@@ -554,6 +647,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        /** Fixed speed-test prompt: short, factual, comparable across runs. */
+        const val SPEED_TEST_PROMPT = "Count from one to ten, then name three colours."
+
+        /** Fixed token budget so runs are comparable. */
+        const val SPEED_TEST_TOKENS = 64
+
         /**
          * Effective context tokens: explicit settings win; AUTO budgets ~20% of
          * RAM for the KV cache, clamped to [512, model context] (or the model

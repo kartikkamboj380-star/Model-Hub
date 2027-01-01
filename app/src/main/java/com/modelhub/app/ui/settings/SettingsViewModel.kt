@@ -29,6 +29,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     var device by mutableStateOf<DeviceProfile?>(null)
         private set
 
+    var modelsUsedBytes by mutableStateOf<Long?>(null)
+        private set
+
     var tokenInput by mutableStateOf("")
     var hasToken by mutableStateOf(container.tokenStore.hasToken())
         private set
@@ -77,6 +80,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun refreshDevice() {
         device = container.deviceProfile()
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = runCatching {
+                container.modelsDir.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+            }.getOrNull()
+            modelsUsedBytes = bytes
+        }
     }
 
     fun onTokenInputChange(value: String) {

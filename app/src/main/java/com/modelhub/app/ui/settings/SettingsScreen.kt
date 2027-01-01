@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -51,7 +52,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel) {
+fun SettingsScreen(viewModel: SettingsViewModel, onOpenYourPhone: () -> Unit = {}) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val device = viewModel.device
     var confirmDeleteAll by remember { mutableStateOf(false) }
@@ -66,7 +67,16 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Settings") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                actions = {
+                    IconButton(onClick = onOpenYourPhone) {
+                        Icon(Icons.Filled.Smartphone, contentDescription = "Your phone")
+                    }
+                },
+            )
+        }
     ) { padding ->
         Column(
             modifier = Modifier

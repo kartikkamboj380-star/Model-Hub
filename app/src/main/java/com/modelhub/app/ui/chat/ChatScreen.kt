@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -65,6 +66,8 @@ import com.modelhub.app.core.prompts.PromptTemplateId
 import com.modelhub.app.core.prompts.PromptTemplates
 import com.modelhub.app.data.chat.Conversation
 import com.modelhub.app.data.chat.ConversationGroups
+import com.modelhub.app.data.speed.SpeedTestResult
+import com.modelhub.app.data.speed.SpeedTestState
 import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.LoadingState
 import kotlinx.coroutines.launch
@@ -78,6 +81,7 @@ fun ChatScreen(
     var input by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
     var showPromptHelper by remember { mutableStateOf(false) }
+    var showSpeedTest by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val loadState = viewModel.loadState
@@ -119,6 +123,9 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSpeedTest = true }) {
+                        Icon(Icons.Filled.Speed, contentDescription = "Speed test")
+                    }
                     IconButton(onClick = { showHistory = true }) {
                         Icon(Icons.Filled.History, contentDescription = "Chat history")
                     }
@@ -155,6 +162,12 @@ fun ChatScreen(
                     }
                 },
                 onDismiss = { showHistory = false },
+            )
+        }
+        if (showSpeedTest) {
+            SpeedTestSheet(
+                viewModel = viewModel,
+                onDismiss = { showSpeedTest = false },
             )
         }
         if (showPromptHelper) {
@@ -370,6 +383,82 @@ private fun MessageBubble(message: ChatUiMessage) {
     }
 }
 
+
+/**
+ * Speed test (brief section 7.15): one measured run — load, time to first
+ * token, tokens/s. The rating bands are defaults, not calibrated yet, and the
+ * sheet says so.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedTestSheet(
+    viewModel: ChatViewModel,
+    onDismiss: () -> Unit,
+) {
+    val state = viewModel.speedTestState
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Speed test", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Generates ${ChatViewModel.SPEED_TEST_TOKENS} tokens from a fixed prompt and measures real timings on this phone. Nothing is predicted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when (state) {
+                SpeedTestState.Running -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    Text("Testing…", style = MaterialTheme.typography.bodyLarge)
+                }
+                is SpeedTestState.Done -> {
+                    ResultRow("Load time", "${state.result.loadMillis} ms")
+                    ResultRow("Time to first token", "${state.result.timeToFirstTokenMillis} ms")
+                    ResultRow("Generation speed", String.format("%.1f tokens/s", state.result.tokensPerSecond))
+                    ResultRow("Tokens generated", "${state.result.totalTokens}")
+                    ResultRow("Rating (default bands)", state.result.rating())
+                    Text(
+                        "Ratings are placeholder bands, not calibrated on real hardware yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                is SpeedTestState.Failed -> Text(
+                    state.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                SpeedTestState.Idle -> Unit
+            }
+            if (state !is SpeedTestState.Running) {
+                Button(
+                    onClick = { viewModel.runSpeedTest() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = viewModel.loadState is ChatLoadState.Ready &&
+                        (viewModel.loadState as ChatLoadState.Ready).source == ChatSource.LOCAL,
+                ) { Text(if (state is SpeedTestState.Done) "Run again" else "Run speed test") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun ResultRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 /**
  * Prompt helper (brief section 7.4): eight task templates. Fill the fields,

@@ -15,6 +15,8 @@ import com.modelhub.app.ModelHubApp
 import com.modelhub.app.data.hf.HfApiClient
 import com.modelhub.app.data.hf.HfException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -74,16 +76,20 @@ class DownloadWorker(
         finalFile.parentFile?.mkdirs()
 
         try {
-            try {
-                setForeground(foregroundInfo(record.copy(status = DownloadStatus.RUNNING)))
-            } catch (e: SecurityException) {
-                // Android 12+ rejects foreground promotion in some states
-                // (background-start restrictions, missing service-type
-                // declaration). Continue the download without the progress
-                // notification rather than crashing the process.
-                android.util.Log.w(TAG, "setForeground rejected; continuing without foreground service", e)
-            }
-            registry.update(recordId) { it.copy(status = DownloadStatus.RUNNING, errorMessage = null) }
+            // One active download at a time (brief §12): every worker waits on
+            // this process-wide lock; the DB record stays QUEUED while it
+            // waits. Cancellation while waiting keeps the .part state.
+            queueMutex.withLock {
+                try {
+                    setForeground(foregroundInfo(record.copy(status = DownloadStatus.RUNNING)))
+                } catch (e: SecurityException) {
+                    // Android 12+ rejects foreground promotion in some states
+                    // (background-start restrictions, missing service-type
+                    // declaration). Continue the download without the progress
+                    // notification rather than crashing the process.
+                    android.util.Log.w(TAG, "setForeground rejected; continuing without foreground service", e)
+                }
+                registry.update(recordId) { it.copy(status = DownloadStatus.RUNNING, errorMessage = null) }
 
             val resumeFrom = if (partFile.exists()) partFile.length() else 0L
             val client = HfApiClient(tokenProvider = { container.tokenStore.getToken() })
@@ -142,8 +148,9 @@ class DownloadWorker(
                 conn.disconnect()
             }
 
-            finishDownload(record, partFile, finalFile)
-            return Result.success()
+                finishDownload(record, partFile, finalFile)
+                return Result.success()
+            }
         } catch (e: CancellationException) {
             // User paused (or the work was cancelled): keep the .part file for resume.
             registry.update(recordId) {
@@ -256,6 +263,20 @@ class DownloadWorker(
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, percent, indeterminate)
+            .apply {
+                if (record != null) {
+                    addAction(
+                        android.R.drawable.ic_media_pause,
+                        "Pause",
+                        DownloadNotificationReceiver.pausePendingIntent(context, record.id),
+                    )
+                    addAction(
+                        android.R.drawable.ic_menu_close_clear_cancel,
+                        "Cancel",
+                        DownloadNotificationReceiver.cancelPendingIntent(context, record.id),
+                    )
+                }
+            }
             .build()
         val notificationId = (record?.id ?: "download").hashCode()
         return if (Build.VERSION.SDK_INT >= 29) {
@@ -279,6 +300,9 @@ class DownloadWorker(
     }
 
     companion object {
+        /** Serialises downloads: one active at a time (brief §12). */
+        private val queueMutex = Mutex()
+
         const val KEY_RECORD_ID = "record_id"
         const val KEY_DOWNLOADED = "downloaded"
         const val KEY_TOTAL = "total"

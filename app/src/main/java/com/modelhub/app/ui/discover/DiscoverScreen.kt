@@ -63,7 +63,6 @@ import com.modelhub.app.data.hf.HfModelSummary
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.discover.DiscoverViewModel.FitFilter
 import com.modelhub.app.data.hf.HfRepository
-import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.InfoPill
 import com.modelhub.app.ui.PremiumProgress
 import com.modelhub.app.ui.SectionHeader
@@ -375,7 +374,7 @@ private fun FiltersSheet(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "These filters apply to the "for this phone" list below, where every model has a real file size. " +
+                "These filters apply to the \u201Cfor this phone\u201D list below, where every model has a real file size. " +
                     "Search results are checked on the model page.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

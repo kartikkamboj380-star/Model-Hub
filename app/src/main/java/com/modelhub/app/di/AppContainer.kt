@@ -13,6 +13,7 @@ import com.modelhub.app.data.chat.ConversationStore
 import com.modelhub.app.data.cloud.CloudChatClient
 import com.modelhub.app.data.cloud.CloudEndpointStore
 import com.modelhub.app.data.storage.UserTokenStore
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 /** Manual dependency container (no DI framework needed at this size). */
@@ -44,6 +45,9 @@ class AppContainer(context: Context) {
         downloadRegistry,
         modelsDir,
         _urlBuilder = { modelId, filename, revision -> hfClient.resolveUrl(modelId, filename, revision) },
+        wifiOnlyProvider = {
+            kotlinx.coroutines.runBlocking { settings.settings.first().wifiOnlyDownloads }
+        },
     )
 
     /** Refreshed on demand (free storage changes as downloads progress). */

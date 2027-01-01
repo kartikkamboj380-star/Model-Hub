@@ -26,6 +26,8 @@ class DownloadRepository(
     val modelsDir: File,
     private val _urlBuilder: (modelId: String, filename: String, revision: String?) -> String =
         { _, _, _ -> "" },
+    /** Read at enqueue time: Wi-Fi-only downloads default ON (brief §12). */
+    private val wifiOnlyProvider: () -> Boolean = { false },
 ) {
     val records: StateFlow<List<DownloadRecord>> get() = registry.records
 
@@ -240,7 +242,15 @@ class DownloadRepository(
             .setInputData(workDataOf(DownloadWorker.KEY_RECORD_ID to record.id))
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(
+                        // Brief §12: downloads wait for Wi-Fi by default; the
+                        // user can allow mobile data in Settings.
+                        if (runCatching { wifiOnlyProvider() }.getOrDefault(false)) {
+                            NetworkType.UNMETERED
+                        } else {
+                            NetworkType.CONNECTED
+                        }
+                    )
                     .build()
             )
             // Expedited: the sanctioned path to run (and go foreground) promptly,

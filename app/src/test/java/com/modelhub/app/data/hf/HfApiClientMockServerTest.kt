@@ -33,9 +33,9 @@ class HfApiClientMockServerTest {
 
         // API JSON endpoints
         server.createContext("/api/models") { ex ->
-            val path = ex.getRequestURI().path + "?" + (ex.getRequestURI().rawQuery ?: "")
+            val uri = ex.getRequestURI()
+            val path = uri.path + "?" + (uri.rawQuery ?: "")
             lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
-            val linkHeader = ex.responseHeaders
             if (path.contains("page=1")) {
                 ex.getResponseHeaders().add("Link", "<${baseUrl}/api/models?page=2&limit=2>; rel=\"next\"")
                 respond(ex, 200, """[{"id":"a/b","downloads":5}]""")

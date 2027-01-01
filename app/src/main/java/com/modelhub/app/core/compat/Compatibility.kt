@@ -71,6 +71,14 @@ object CompatibilityEngine {
     private const val KV_FALLBACK_FRACTION = 0.15
     private const val KV_CONTEXT_CAP = 2048
 
+    /**
+     * Builds a [ModelSizeInfo] from just a file size (the pre-download case,
+     * where only the Hub listing is known). The KV-cache estimate then falls
+     * back to a fraction of the weights until the GGUF header is parsed.
+     */
+    fun sizeInfoFromFileSize(fileSizeBytes: Long?, quantizationLabel: String? = null): ModelSizeInfo =
+        ModelSizeInfo(fileSizeBytes = fileSizeBytes)
+
     fun evaluate(device: DeviceProfile, model: ModelSizeInfo): CompatibilityResult {
         val fileSize = model.fileSizeBytes
         if (fileSize == null || fileSize <= 0L) {

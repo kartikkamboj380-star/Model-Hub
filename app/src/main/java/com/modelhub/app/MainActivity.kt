@@ -292,7 +292,7 @@ private fun ModelHubAppContent(container: com.modelhub.app.di.AppContainer) {
 
 private fun NavHostController.navigateTopLevel(route: String) {
     navigate(route) {
-        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+        popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }

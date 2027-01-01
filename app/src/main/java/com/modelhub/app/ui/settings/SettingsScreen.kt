@@ -32,9 +32,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
+import com.modelhub.app.ui.AppLogo
 import com.modelhub.app.data.storage.ContextChoice
 import kotlin.math.roundToInt
 
@@ -191,6 +194,24 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 Text("Delete all models")
             }
 
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    AppLogo(size = 52.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Model Hub", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Version 1.0.0 · GGUF models run entirely on-device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
             Text(
                 "Model Hub runs GGUF models locally with llama.cpp-compatible semantics. " +
                     "You are responsible for each model's license. Check the license on the model page before use.",
@@ -223,7 +244,13 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge)
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.2.sp,
+    )
 }
 
 @Composable

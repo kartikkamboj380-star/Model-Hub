@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
@@ -41,6 +42,7 @@ import com.modelhub.app.data.download.DownloadStatus
 import com.modelhub.app.data.hf.HfFileInfo
 import com.modelhub.app.di.AppContainer
 import com.modelhub.app.ui.CompatChip
+import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.ErrorState
 import com.modelhub.app.ui.LoadingState
 
@@ -99,8 +101,24 @@ fun ModelDetailScreen(
                             }
                         }
 
-                        Text(detail.id.substringAfter('/'), style = MaterialTheme.typography.headlineSmall)
-                        Text(detail.id, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            ModelMonogram(detail.id, size = 60.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    detail.id.substringAfter('/'),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    detail.id,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
 
                         val meta = ArrayList<String>()
                         detail.license?.let { meta.add("License: $it") }

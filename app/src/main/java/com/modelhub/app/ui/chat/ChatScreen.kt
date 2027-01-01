@@ -1,5 +1,6 @@
 package com.modelhub.app.ui.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,9 +42,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.LoadingState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,15 +71,21 @@ fun ChatScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("Chat")
-                        val ready = loadState as? ChatLoadState.Ready
-                        if (ready != null) {
-                            Text(
-                                "${ready.modelDisplayName} · context ${ready.contextUsed}/${ready.contextMax}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    val ready = loadState as? ChatLoadState.Ready
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ModelMonogram(ready?.modelDisplayName ?: "Model Hub", size = 38.dp)
+                        Column {
+                            Text(ready?.modelDisplayName ?: "Chat", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (ready != null) {
+                                Text(
+                                    "context ${ready.contextUsed}/${ready.contextMax}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 },
@@ -203,39 +214,64 @@ fun ChatScreen(
 @Composable
 private fun MessageBubble(message: ChatUiMessage) {
     val isUser = message.role == ChatRole.USER
+    val shape = RoundedCornerShape(
+        topStart = 22.dp,
+        topEnd = 22.dp,
+        bottomStart = if (isUser) 22.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 22.dp,
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
     ) {
-        if (isUser) Spacer(Modifier.width(48.dp))
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = if (isUser) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
-            ),
+        if (isUser) Spacer(Modifier.width(56.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(shape)
+                .background(
+                    if (isUser) {
+                        Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.secondary,
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceVariant))
+                    }
+                )
+                .padding(horizontal = 15.dp, vertical = 11.dp)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     if (isUser) "You" else "Assistant",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isUser) {
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    message.content.ifBlank { if (message.isStreaming) "…" else "" },
+                    message.content.ifBlank { if (message.isStreaming) "\u2026" else "" },
                     style = MaterialTheme.typography.bodyLarge,
+                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 )
                 if (message.isStreaming) {
                     Text(
-                        "Generating…",
+                        "Generating\u2026",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isUser) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                     )
                 }
             }
         }
-        if (!isUser) Spacer(Modifier.width(48.dp))
+        if (!isUser) Spacer(Modifier.width(56.dp))
     }
 }

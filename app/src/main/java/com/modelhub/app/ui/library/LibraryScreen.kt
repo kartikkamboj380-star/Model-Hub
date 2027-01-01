@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.ui.CompatChip
+import com.modelhub.app.ui.ModelMonogram
 import com.modelhub.app.ui.EmptyState
 import com.modelhub.app.ui.ErrorState
 import com.modelhub.app.ui.LoadingState
@@ -130,9 +131,10 @@ private fun LibraryCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                ModelMonogram(model.displayName, size = 48.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         model.displayName,

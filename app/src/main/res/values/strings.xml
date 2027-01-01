@@ -1,0 +1,92 @@
+<resources>
+    <string name="app_name">Model Hub</string>
+
+    <!-- Onboarding (brief §6) -->
+    <string name="onboarding_title_1">Small AI models on your phone</string>
+    <string name="onboarding_body_1">Model Hub finds small language models (GGUF) you can download and run on this phone — no account, no ads, nothing sent anywhere.</string>
+    <string name="onboarding_title_2">You see the fit before you download</string>
+    <string name="onboarding_body_2">Every model shows a memory bar: green means it runs well, amber means it may be slow, red means it is too big for this phone. The estimate is plain arithmetic from the file size and your phone\u2019s memory.</string>
+    <string name="onboarding_title_3">Everything stays on this phone</string>
+    <string name="onboarding_body_3">Models, chats and settings live in this app\u2019s private storage. Chatting works offline after the download. The only network use is Hugging Face when you browse or download.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_get_started">Get started</string>
+
+    <!-- Your phone (brief §7.14) -->
+    <string name="your_phone_title">Your phone</string>
+    <string name="your_phone_reading">Reading device info…</string>
+    <string name="your_phone_ram">Memory (RAM)</string>
+    <string name="your_phone_free_storage">Free storage</string>
+    <string name="your_phone_models_used">Models on this phone</string>
+    <string name="your_phone_cpu_cores">Processor cores</string>
+    <string name="your_phone_android">Android version</string>
+    <string name="your_phone_abi">Chip architecture</string>
+    <string name="your_phone_explainer">The fit bar on every model uses the memory and storage numbers above. The estimate is plain arithmetic: the model file size plus a little working room, compared to this phone\u2019s memory.</string>
+
+    <!-- Speed test (brief §7.15) -->
+    <string name="speed_test_title">Speed test</string>
+    <string name="speed_test_explainer">Generates 64 tokens from a fixed prompt and measures real timings on this phone. Nothing is predicted.</string>
+    <string name="speed_test_running">Testing…</string>
+    <string name="speed_test_load">Load time</string>
+    <string name="speed_test_ttft">Time to first token</string>
+    <string name="speed_test_generation">Generation speed</string>
+    <string name="speed_test_tokens">Tokens generated</string>
+    <string name="speed_test_rating">Rating (default bands)</string>
+    <string name="speed_test_uncalibrated">Ratings are placeholder bands, not calibrated on real hardware yet.</string>
+    <string name="speed_test_run">Run speed test</string>
+    <string name="speed_test_run_again">Run again</string>
+    <string name="speed_test_needs_model">Load a model first.</string>
+
+    <!-- Chat history (brief §7.1) -->
+    <string name="history_title">Chat history</string>
+    <string name="history_new_chat">New chat</string>
+    <string name="history_empty">No saved chats yet. Chats are kept on this phone and appear here.</string>
+    <string name="history_deleted">Chat deleted</string>
+    <string name="history_undo">Undo</string>
+    <string name="history_group_today">Today</string>
+    <string name="history_group_yesterday">Yesterday</string>
+    <string name="history_group_earlier">Earlier</string>
+    <string name="history_delete_chat">Delete chat: %1$s</string>
+    <string name="history_cloud_source">Your own server · %1$s</string>
+    <string name="history_model_missing">The model for this chat is no longer on this phone.</string>
+
+    <!-- Prompt helper (brief §7.4) -->
+    <string name="prompt_helper_open">Prompt helper</string>
+    <string name="prompt_helper_title">What do you want to do?</string>
+    <string name="prompt_helper_optional_suffix"> (optional)</string>
+    <string name="prompt_helper_optional_note"> (optional fields skipped)</string>
+    <string name="prompt_helper_all_templates">All templates</string>
+    <string name="prompt_helper_fill_in">Fill in: %1$s</string>
+    <string name="prompt_helper_preview_label">This is what will be sent:</string>
+    <string name="prompt_helper_use">Use this prompt</string>
+
+    <!-- Discover filters (brief §7.3) -->
+    <string name="filters_open">Filters</string>
+    <string name="filters_on">Filters · on</string>
+    <string name="filters_title">Filters</string>
+    <string name="filters_fit_question">Does it run on this phone?</string>
+    <string name="filters_size_question">Biggest file I\u2019ll download</string>
+    <string name="filters_any">Any</string>
+    <string name="filters_scope_note">These filters apply to the \u201Cfor this phone\u201D list below, where every model has a real file size. Search results are checked on the model page.</string>
+
+    <!-- Download confirm (brief §7.9) -->
+    <string name="download_confirm_title">Download this model?</string>
+    <string name="download_confirm_sentence_fit">This downloads about %1$s to this phone and needs about %2$s of your %3$s to run.</string>
+    <string name="download_confirm_sentence_plain">This downloads about %1$s to this phone.</string>
+    <string name="download_confirm_download">Download</string>
+    <string name="download_confirm_cancel">Cancel</string>
+    <string name="download_confirm_too_big">This model is too big for this phone. It may be slow or fail to load. Consider a smaller quantization.</string>
+    <string name="download_confirm_no_storage">Not enough free storage for this download right now.</string>
+
+    <!-- Component gallery (brief §5) -->
+    <string name="gallery_title">Component gallery</string>
+    <string name="gallery_section_fitbar_full">FitBar — full (12dp)</string>
+    <string name="gallery_section_fitbar_compact">FitBar — compact (4dp)</string>
+    <string name="gallery_section_chips">Compat chips</string>
+    <string name="gallery_section_fit_colors">Fit colours (never decoration)</string>
+    <string name="gallery_section_monograms">Monograms (flat, keyed by author)</string>
+    <string name="gallery_section_type">Type scale</string>
+    <string name="gallery_section_text_tokens">Text tokens</string>
+    <string name="gallery_section_buttons">Buttons &amp; chips</string>
+    <string name="gallery_section_cards">Cards &amp; shapes</string>
+</resources>

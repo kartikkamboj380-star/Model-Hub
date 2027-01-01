@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <!-- Model Hub icon proposal A: "the fit bar". Calm navy tile, one white
+       memory bar with a filled segment — the app's signature element. -->
+  <rect x="0" y="0" width="192" height="192" rx="42" fill="#2B45D9"/>
+  <!-- bar track -->
+  <rect x="36" y="76" width="120" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.28"/>
+  <!-- filled segment (about 45% = "runs well" marker position) -->
+  <rect x="36" y="76" width="56" height="40" rx="20" fill="#FFFFFF"/>
+  <!-- runs-well marker -->
+  <rect x="90" y="68" width="4" height="56" rx="2" fill="#FFFFFF"/>
+</svg>

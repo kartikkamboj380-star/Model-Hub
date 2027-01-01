@@ -31,10 +31,26 @@ class CompatibilityAndSamplingTest {
     }
 
     @Test
-    fun mediumModelRunsOn8GbDevice() {
-        // 4 GB file: peak ≈ 4.4 + 0.66 + 0.38 ≈ 5.4 GiB ≤ 80% of 8 GiB
-        val result = CompatibilityEngine.evaluate(device8Gb, ModelSizeInfo(fileSizeBytes = 4_000_000_000L))
-        assertEquals(CompatLevel.RUNNABLE, result.level)
+    fun mediumModelIsTightOn8GbDevice() {
+        // 3.4 GB file: peak ≈ 3.74 + 0.51 + 0.40 ≈ 4.65 GiB — between 45% (3.87 GiB) and 60% (5.15 GiB) of 8 GiB
+        val result = CompatibilityEngine.evaluate(device8Gb, ModelSizeInfo(fileSizeBytes = 3_400_000_000L))
+        assertEquals(CompatLevel.TIGHT, result.level)
+        assertTrue(result.reasons.any { it.contains("May be slow") })
+    }
+
+    @Test
+    fun smallModelRunsWellOn8GbDevice() {
+        // 1.5 GB file: peak ≈ 1.65 + KV + 0.38 ≈ ~2.4 GiB — under 45% of 8 GiB
+        val result = CompatibilityEngine.evaluate(device8Gb, ModelSizeInfo(fileSizeBytes = 1_500_000_000L))
+        assertEquals(CompatLevel.RECOMMENDED, result.level)
+    }
+
+    @Test
+    fun overSixtyPercentIsTooBigEvenIfItFits() {
+        // 4.5 GB file: peak ≈ 4.95 + 0.7 + 0.38 ≈ ~6.0 GiB — over 60% of 8 GiB but under 100%
+        val result = CompatibilityEngine.evaluate(device8Gb, ModelSizeInfo(fileSizeBytes = 4_500_000_000L))
+        assertEquals(CompatLevel.TOO_LARGE, result.level)
+        assertTrue(result.reasons.any { it.contains("60%") })
     }
 
     @Test
@@ -42,7 +58,7 @@ class CompatibilityAndSamplingTest {
         // 7.5 GB file cannot fit in 8 GiB RAM
         val result = CompatibilityEngine.evaluate(device8Gb, ModelSizeInfo(fileSizeBytes = 7_500_000_000L))
         assertEquals(CompatLevel.TOO_LARGE, result.level)
-        assertTrue(result.reasons.any { it.contains("exceeds") })
+        assertTrue(result.reasons.any { it.contains("exceeds") || it.contains("60%") })
     }
 
     @Test

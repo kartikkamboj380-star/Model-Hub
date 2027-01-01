@@ -82,48 +82,38 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 44.dp) {
     }
 }
 
-/** Curated premium gradient pairs for model monograms (brand family). */
-private val MonogramPairs: List<Pair<Long, Long>> = listOf(
-    0xFF0F766E to 0xFF2DD4BF,
-    0xFF0369A1 to 0xFF38BDF8,
-    0xFF047857 to 0xFF34D399,
-    0xFF3730A3 to 0xFF818CF8,
-    0xFF0E7490 to 0xFF22D3EE,
-    0xFF065F46 to 0xFF2DD4BF,
+/**
+ * Model avatar (brief section 4.7): a rounded square in one of six solid calm
+ * tints chosen from the AUTHOR name, with the model's first letter. No
+ * gradients. Kept the name [ModelMonogram] so every screen updates at once.
+ */
+private val AvatarTints: List<Pair<Long, Long>> = listOf(
+    0xFFDCE7FF to 0xFF27408F, // calm blue
+    0xFFDDF3E6 to 0xFF176A43, // calm green
+    0xFFFFEBC7 to 0xFF7A4D00, // calm amber
+    0xFFFBE3E1 to 0xFF8F2B24, // calm red
+    0xFFE8E4FF to 0xFF4A3D9E, // calm violet
+    0xFFDDF0F7 to 0xFF1F6076, // calm teal
 )
 
-/** Initials for a model name/id, e.g. "Qwen/Qwen2.5-0.5B" -> "Q2". */
-private fun monogramInitials(name: String): String {
-    val tail = name.substringAfter('/').ifBlank { name }
-    val parts = tail.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-    if (parts.isEmpty()) return "M"
-    val first = parts.first().first().uppercaseChar()
-    val second = parts.getOrNull(1)?.firstOrNull()?.uppercaseChar()
-    return if (second != null) "$first$second" else first.toString()
-}
-
-/**
- * Gradient monogram tile identifying a model (initials + deterministic
- * colour from the name), used across Discover / Detail / Library / Chat.
- */
 @Composable
 fun ModelMonogram(modelName: String, modifier: Modifier = Modifier, size: Dp = 44.dp) {
-    val initials = androidx.compose.runtime.remember(modelName) { monogramInitials(modelName) }
-    val (from, to) = androidx.compose.runtime.remember(modelName) {
-        MonogramPairs[(modelName.hashCode() and 0x7FFFFFFF) % MonogramPairs.size]
+    val author = modelName.substringBefore('/').ifBlank { modelName }
+    val (bg, fg) = androidx.compose.runtime.remember(modelName) {
+        AvatarTints[(author.hashCode() and 0x7FFFFFFF) % AvatarTints.size]
     }
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
-            .background(Brush.linearGradient(listOf(Color(from.toInt()), Color(to.toInt())))),
+            .clip(RoundedCornerShape(minOf(14.dp, size * 0.32f)))
+            .background(Color(bg.toInt())),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = initials,
-            color = Color.White,
+            text = modelName.substringAfter('/').removePrefix("The").trim().firstOrNull()?.uppercase() ?: "M",
+            color = Color(fg.toInt()),
             fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.34f).sp,
+            fontSize = (size.value * 0.42f).sp,
         )
     }
 }
@@ -133,18 +123,17 @@ fun ModelMonogram(modelName: String, modifier: Modifier = Modifier, size: Dp = 4
 fun CompatChip(level: CompatLevel, storageOk: Boolean = true) {
     val (containerColor, label) = when {
         !storageOk -> MaterialTheme.colorScheme.errorContainer to "No storage space"
-        level == CompatLevel.RECOMMENDED -> MaterialTheme.colorScheme.primaryContainer to "Recommended"
-        level == CompatLevel.RUNNABLE -> MaterialTheme.colorScheme.secondaryContainer to "Should run"
-        level == CompatLevel.TIGHT -> MaterialTheme.colorScheme.tertiaryContainer to "Tight fit"
-        level == CompatLevel.TOO_LARGE -> MaterialTheme.colorScheme.errorContainer to "Won't fit"
-        else -> MaterialTheme.colorScheme.surfaceVariant to "Unknown fit"
+        level == CompatLevel.RECOMMENDED -> MaterialTheme.colorScheme.primaryContainer to "Runs well"
+        level == CompatLevel.TIGHT -> MaterialTheme.colorScheme.tertiaryContainer to "Tight"
+        level == CompatLevel.TOO_LARGE -> MaterialTheme.colorScheme.errorContainer to "Too big"
+        else -> MaterialTheme.colorScheme.surfaceVariant to "Checking"
     }
     AssistChip(
         onClick = {},
         label = { Text(label) },
         leadingIcon = {
             Icon(
-                imageVector = if (level == CompatLevel.RECOMMENDED) Icons.Filled.Check else Icons.Filled.Warning,
+                imageVector = if (level == CompatLevel.RECOMMENDED) Icons.Filled.Check else Icons.Filled.Warning, // TODO: verdict-specific icons
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
             )

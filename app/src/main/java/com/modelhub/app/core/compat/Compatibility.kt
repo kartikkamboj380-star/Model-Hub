@@ -29,11 +29,10 @@ data class ModelSizeInfo(
 )
 
 enum class CompatLevel(val label: String) {
-    RECOMMENDED("Recommended"),
-    RUNNABLE("Should run"),
-    TIGHT("Tight fit"),
-    TOO_LARGE("Won't fit"),
-    UNKNOWN("Unknown"),
+    RECOMMENDED("Runs well"),
+    TIGHT("Tight"),
+    TOO_LARGE("Too big"),
+    UNKNOWN("Checking"),
 }
 
 data class CompatibilityResult(
@@ -58,10 +57,9 @@ data class CompatibilityResult(
  * architecture details are unknown.
  *
  * Verdict thresholds against total RAM:
- *  - ≤ 55% → [CompatLevel.RECOMMENDED]
- *  - ≤ 80% → [CompatLevel.RUNNABLE]
- *  - ≤ 100% → [CompatLevel.TIGHT] (may be killed under memory pressure)
- *  - > 100% → [CompatLevel.TOO_LARGE]
+ *  - ≤ 45% → [CompatLevel.RECOMMENDED] ("Runs well")
+ *  - 45-60% → [CompatLevel.TIGHT] ("May be slow. Close other apps.")
+ *  - > 60% → [CompatLevel.TOO_LARGE] ("Download only after a warning")
  */
 object CompatibilityEngine {
 
@@ -113,20 +111,19 @@ object CompatibilityEngine {
         val ram = device.totalRamBytes
         val level = when {
             ram <= 0L -> CompatLevel.UNKNOWN
-            peak <= ram * 55 / 100 -> CompatLevel.RECOMMENDED
-            peak <= ram * 80 / 100 -> CompatLevel.RUNNABLE
-            peak <= ram -> CompatLevel.TIGHT
+            peak <= ram * 45 / 100 -> CompatLevel.RECOMMENDED
+            peak <= ram * 60 / 100 -> CompatLevel.TIGHT
             else -> CompatLevel.TOO_LARGE
         }
         if (level == CompatLevel.TOO_LARGE) {
             reasons.add(
-                "Estimated peak RAM exceeds this device's total RAM (${formatBytes(ram)}). " +
-                    "Choose a smaller quantization (e.g. Q4_K_M) or a smaller model."
+                "Estimated peak RAM (${formatBytes(peak)}) exceeds ${formatBytes(ram * 60 / 100)} (60% of this phone's RAM). " +
+                    "Download only after a warning — try a smaller quantization (e.g. Q4_K_M) or a shorter context length."
             )
         } else if (level == CompatLevel.TIGHT) {
-            reasons.add("This model will use nearly all RAM; Android may kill it under memory pressure. Close other apps first.")
+            reasons.add("May be slow. Close other apps while using this model.")
         } else if (level == CompatLevel.RECOMMENDED) {
-            reasons.add("Comfortably fits in this device's RAM.")
+            reasons.add("Runs well: it fits comfortably in this phone's memory.")
         }
         if (device.cpuCores in 1..3) {
             reasons.add("Only ${device.cpuCores} CPU core(s) detected — generation will be slow.")

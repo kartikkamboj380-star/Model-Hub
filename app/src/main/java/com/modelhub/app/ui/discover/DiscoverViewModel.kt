@@ -197,7 +197,7 @@ class DiscoverViewModel(
                         val compat = CompatibilityEngine.evaluate(device, CompatibilityEngine.sizeInfoFromFileSize(bytes, plan.quantLabel))
                         val level = when {
                             compat.level == com.modelhub.app.core.compat.CompatLevel.RECOMMENDED ||
-                                compat.level == com.modelhub.app.core.compat.CompatLevel.RUNNABLE -> compat.level
+                                compat.level == com.modelhub.app.core.compat.CompatLevel.TIGHT -> compat.level
                             else -> null // skip models that won't fit; keep recommendations useful
                         }
                         if (level == null) continue

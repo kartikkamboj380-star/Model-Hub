@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <!-- Model Hub icon proposal B: "the letter M as a model chip". -->
+  <rect x="0" y="0" width="192" height="192" rx="42" fill="#2B45D9"/>
+  <rect x="56" y="56" width="80" height="80" rx="20" fill="#FFFFFF" fill-opacity="0.22"/>
+  <path d="M68 124 L68 68 L96 100 L124 68 L124 124" stroke="#FFFFFF" stroke-width="12"
+        stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -31,6 +31,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -59,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.modelhub.app.data.hf.HfModelSummary
 import com.modelhub.app.core.compat.CompatibilityEngine
-import com.modelhub.app.ui.discover.DiscoverViewModel.FitFilter
 import com.modelhub.app.data.hf.HfRepository
 import com.modelhub.app.ui.InfoPill
 import com.modelhub.app.ui.PremiumProgress

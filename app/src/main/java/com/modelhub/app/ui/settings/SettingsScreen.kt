@@ -52,7 +52,11 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onOpenYourPhone: () -> Unit = {}) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onOpenYourPhone: () -> Unit = {},
+    onOpenGallery: () -> Unit = {},
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val device = viewModel.device
     var confirmDeleteAll by remember { mutableStateOf(false) }
@@ -196,6 +200,21 @@ fun SettingsScreen(viewModel: SettingsViewModel, onOpenYourPhone: () -> Unit = {
                         checked = settings.wifiOnlyDownloads,
                         onCheckedChange = { viewModel.setWifiOnlyDownloads(it) },
                     )
+                }
+            }
+
+            SectionTitle("About")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Everything runs on this phone. Models, chats and settings stay in the app's private storage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOpenYourPhone) { Text("Your phone") }
+                        OutlinedButton(onClick = onOpenGallery) { Text("Component gallery") }
+                    }
                 }
             }
 

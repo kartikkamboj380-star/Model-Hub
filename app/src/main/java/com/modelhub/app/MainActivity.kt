@@ -73,6 +73,7 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val YOUR_PHONE = "your-phone"
+    const val DEBUG_GALLERY = "debug-gallery"
     const val DETAIL = "detail/{modelId}"
     private const val DETAIL_ARG = "modelId"
 
@@ -269,6 +270,12 @@ private fun ModelHubAppContent(container: com.modelhub.app.di.AppContainer) {
                         SettingsScreen(
                             viewModel = vm,
                             onOpenYourPhone = { navController.navigate(Routes.YOUR_PHONE) },
+                            onOpenGallery = { navController.navigate(Routes.DEBUG_GALLERY) },
+                        )
+                    }
+                    composable(Routes.DEBUG_GALLERY) {
+                        com.modelhub.app.ui.gallery.DebugGalleryScreen(
+                            onBack = { navController.popBackStack() },
                         )
                     }
                     composable(Routes.YOUR_PHONE) {

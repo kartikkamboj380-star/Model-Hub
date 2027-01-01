@@ -1,7 +1,5 @@
 package com.modelhub.app.data.hf
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -9,109 +7,163 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import java.net.InetSocketAddress
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Mock-server tests (brief §19): paging, HTTP error mapping, Range requests
- * and the token-never-leaves-huggingface.co redirect rule — all against a
- * real local HTTP server. Compiled/run by Gradle; the bare-kotlinc harness
- * skips this file (no coroutines on its classpath).
+ * Mock-server tests (brief §19) against a small hand-rolled HTTP fake built
+ * on plain java.net sockets (the JDK's HttpServer module is not on AGP's
+ * unit-test compile path). Covers HTTP error mapping, Link-header paging,
+ * Range-on-resume, the token-never-leaves-huggingface.co rule, and
+ * revision-pinned URLs.
  */
 class HfApiClientMockServerTest {
 
-    private lateinit var server: HttpServer
-    private var baseUrl: String = ""
-    private val lastAuth = AtomicReference<String?>(null)
-    private val lastRange = AtomicReference<String?>(null)
-    private val lastPath = AtomicReference<String?>(null)
+    /**
+     * Minimal single-request-per-connection HTTP server: parses the request
+     * line + headers, hands them to [route], writes status/headers/body.
+     */
+    class TinyHttpServer(private val route: (Request) -> Response) {
+        data class Request(val method: String, val path: String, val query: String?, val headers: Map<String, String>)
+        data class Response(val status: Int, val headers: Map<String, String> = emptyMap(), val body: ByteArray)
+
+        private lateinit var server: ServerSocket
+        @Volatile private var running = true
+        val lastRequest = AtomicReference<Request?>(null)
+
+        fun start(): Int {
+            server = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+            val port = server.localPort
+            Thread {
+                while (running) {
+                    val socket = try { server.accept() } catch (e: Exception) { if (!running) return@Thread else throw e }
+                    handle(socket)
+                }
+            }.apply { isDaemon = true }.start()
+            return port
+        }
+
+        private fun handle(socket: Socket) {
+            try {
+                socket.getInputStream().buffered().let { input ->
+                    val reader = BufferedReader(InputStreamReader(input, Charsets.US_ASCII))
+                    val requestLine = reader.readLine() ?: return
+                    val parts = requestLine.split(" ")
+                    val method = parts.getOrNull(0) ?: "GET"
+                    val target = parts.getOrNull(1) ?: "/"
+                    val headers = HashMap<String, String>()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        val idx = line.indexOf(':')
+                        if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+                    }
+                    val pathAndQuery = target
+                    val path = pathAndQuery.substringBefore('?')
+                    val query = pathAndQuery.substringAfter('?', "").ifEmpty { null }
+                    val req = Request(method, path, query, headers)
+                    lastRequest.set(req)
+                    val res = route(req)
+                    val head = buildString {
+                        append("HTTP/1.1 ${res.status} S\r\n")
+                        append("Content-Length: ${res.body.size}\r\n")
+                        append("Connection: close\r\n")
+                        res.headers.forEach { (k, v) -> append("$k: $v\r\n") }
+                        append("\r\n")
+                    }
+                    socket.getOutputStream().use { out ->
+                        out.write(head.toByteArray(Charsets.US_ASCII))
+                        out.write(res.body)
+                        out.flush()
+                    }
+                }
+            } catch (e: Exception) {
+                // client aborted / test ended
+            } finally {
+                try { socket.close() } catch (e: Exception) {}
+            }
+        }
+
+        fun stop() {
+            running = false
+            try { server.close() } catch (e: Exception) {}
+        }
+    }
+
+    private lateinit var apiServer: TinyHttpServer
+    private lateinit var cdnServer: TinyHttpServer
+    private var apiUrl: String = ""
+    private var cdnUrl: String = ""
 
     @BeforeEach
     fun start() {
-        server = HttpServer.create(InetSocketAddress(0), 0)
-        baseUrl = "http://127.0.0.1:${server.address.port}"
-
-        // API JSON endpoints
-        server.createContext("/api/models") { ex ->
-            val uri = ex.getRequestURI()
-            val path = uri.path + "?" + (uri.rawQuery ?: "")
-            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
-            if (path.contains("page=1")) {
-                ex.getResponseHeaders().add("Link", "<${baseUrl}/api/models?page=2&limit=2>; rel=\"next\"")
-                respond(ex, 200, """[{"id":"a/b","downloads":5}]""")
-            } else {
-                respond(ex, 200, """[{"id":"c/d","downloads":6}]""")
+        apiServer = TinyHttpServer { req ->
+            when {
+                req.path.startsWith("/api/models") && req.query?.contains("page=2") == true ->
+                    TinyHttpServer.Response(200, body = """[{"id":"c/d","downloads":6}]""".toByteArray())
+                req.path.startsWith("/api/models") ->
+                    TinyHttpServer.Response(
+                        200,
+                        headers = mapOf("Link" to "<$apiUrl/api/models?page=2&limit=2>; rel=\"next\""),
+                        body = """[{"id":"a/b","downloads":5}]""".toByteArray(),
+                    )
+                req.path.endsWith("/missing") -> TinyHttpServer.Response(404, body = """{"error":"not found"}""".toByteArray())
+                req.path.endsWith("/gated401") -> TinyHttpServer.Response(401, body = """{"error":"auth"}""".toByteArray())
+                req.path.endsWith("/forbidden403") -> TinyHttpServer.Response(403, body = """{"error":"gated"}""".toByteArray())
+                req.path.endsWith("/rate429") ->
+                    TinyHttpServer.Response(429, headers = mapOf("Retry-After" to "7"), body = """{"error":"slow down"}""".toByteArray())
+                req.path.endsWith("/boom500") -> TinyHttpServer.Response(500, body = "oops".toByteArray())
+                else -> TinyHttpServer.Response(404, body = ByteArray(0))
             }
         }
-        server.createContext("/api/models/a%2Fb") { ex -> respond(ex, 200, """{"id":"a/b"}""") }
-        server.createContext("/api/models/missing") { ex -> respond(ex, 404, """{"error":"not found"}""") }
-        server.createContext("/api/models/gated401") { ex -> respond(ex, 401, """{"error":"auth"}""") }
-        server.createContext("/api/models/forbidden403") { ex -> respond(ex, 403, """{"error":"gated"}""") }
-        server.createContext("/api/models/rate429") { ex ->
-            ex.getResponseHeaders().add("Retry-After", "7")
-            respond(ex, 429, """{"error":"slow down"}""")
+        cdnServer = TinyHttpServer { req ->
+            TinyHttpServer.Response(200, body = "GGUF-payload".toByteArray())
         }
-        server.createContext("/api/models/boom500") { ex -> respond(ex, 500, "oops") }
-
-        // Download endpoint: records Range, 302s to the "CDN" path on the same port
-        server.createContext("/big/repo/resolve/main/file.gguf") { ex ->
-            lastRange.set(ex.getRequestHeaders().getFirst("Range"))
-            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
-            ex.getResponseHeaders().add("Location", "${baseUrl}/cdn/file.gguf")
-            respond(ex, 302, "")
-        }
-        server.createContext("/cdn/file.gguf") { ex ->
-            lastRange.set(ex.getRequestHeaders().getFirst("Range"))
-            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"))
-            respond(ex, 200, "GGUF-payload")
-        }
-        server.start()
+        apiUrl = "http://127.0.0.1:${apiServer.start()}"
+        cdnUrl = "http://127.0.0.1:${cdnServer.start()}"
     }
 
     @AfterEach
     fun stop() {
-        server.stop(0)
+        apiServer.stop()
+        cdnServer.stop()
     }
 
-    private fun respond(ex: HttpExchange, code: Int, body: String) {
-        val bytes = body.toByteArray()
-        ex.sendResponseHeaders(code, if (bytes.isEmpty()) -1 else bytes.size.toLong())
-        if (bytes.isNotEmpty()) ex.responseBody.use { it.write(bytes) } else ex.responseBody.close()
-    }
-
-    private fun client(withToken: String? = null): HfApiClient =
-        HfApiClient(tokenProvider = { withToken })
+    private fun client(withToken: String? = null): HfApiClient = HfApiClient(tokenProvider = { withToken })
 
     // ---- error mapping ----
 
     @Test
-    fun notFoundMapsTo404WithModelId() = runBlocking {
+    fun notFoundMapsTo404WithModelId() = runBlockingTest {
         val e = runCatching { client().getModelDetail("missing") }.exceptionOrNull()
         assertTrue(e is HfException.NotFound)
         assertEquals(404, (e as HfException).httpCode)
     }
 
     @Test
-    fun unauthorizedMapsTo401() = runBlocking {
+    fun unauthorizedMapsTo401() = runBlockingTest {
         val e = runCatching { client().getModelDetail("gated401") }.exceptionOrNull()
         assertTrue(e is HfException.Unauthorized)
     }
 
     @Test
-    fun forbiddenMapsTo403() = runBlocking {
+    fun forbiddenMapsTo403() = runBlockingTest {
         val e = runCatching { client().getModelDetail("forbidden403") }.exceptionOrNull()
         assertTrue(e is HfException.Forbidden)
     }
 
     @Test
-    fun rateLimitedHonorsRetryAfter() = runBlocking {
+    fun rateLimitedHonorsRetryAfter() = runBlockingTest {
         val e = runCatching { client().getModelDetail("rate429") }.exceptionOrNull()
         assertTrue(e is HfException.RateLimited)
         assertTrue(e!!.message!!.contains("7"))
     }
 
     @Test
-    fun serverErrorMapsToHttp500() = runBlocking {
+    fun serverErrorMapsToHttp500() = runBlockingTest {
         val e = runCatching { client().getModelDetail("boom500") }.exceptionOrNull()
         assertTrue(e is HfException.Http)
         assertEquals(500, (e as HfException.Http).httpCode)
@@ -120,41 +172,56 @@ class HfApiClientMockServerTest {
     // ---- pagination ----
 
     @Test
-    fun linkHeaderPaginationIsFollowed() = runBlocking {
+    fun linkHeaderPaginationIsFollowed() = runBlockingTest {
         val page = client().searchModels("", null, "downloads", limit = 2)
         assertEquals(1, page.models.size)
         assertTrue(page.nextCursorUrl!!.endsWith("/api/models?page=2&limit=2"))
     }
 
-    // ---- download connection: Range + token-never-leaves rule ----
+    // ---- download connection: Range on resume + redirect hop ----
 
     @Test
-    fun resumeSendsRangeHeader() {
-        val conn = client().openDownloadConnection("$baseUrl/big/repo/resolve/main/file.gguf", 1234)
-        assertEquals(302, conn.responseCode)
-        conn.disconnect()
-        // The redirect hop carries the SAME Range request.
-        assertEquals("bytes=1234-", lastRange.get())
-    }
-
-    @Test
-    fun tokenIsStrippedOnRedirectToAnotherHost() {
-        // The "CDN" here is 127.0.0.1 while BASE is huggingface.co: exactly the
-        // cross-host case where the token must NOT be forwarded.
-        val conn = client(withToken = "hf_secret_token").openDownloadConnection(
-            "$baseUrl/big/repo/resolve/main/file.gguf", 0,
-        )
+    fun redirectIsFollowedManuallyWithRangePreserved() {
+        // apiServer 302s to the CDN path when routed as a download
+        val downloadServer = TinyHttpServer { req ->
+            if (req.path.endsWith("/resolve/main/file.gguf")) {
+                TinyHttpServer.Response(302, headers = mapOf("Location" to "$cdnUrl/file.gguf"), body = ByteArray(0))
+            } else {
+                TinyHttpServer.Response(200, body = "GGUF-payload".toByteArray())
+            }
+        }
+        val port = downloadServer.start()
+        val conn = client().openDownloadConnection("http://127.0.0.1:$port/repo/resolve/main/file.gguf", 1234)
         assertEquals(200, conn.responseCode)
         conn.disconnect()
-        assertNull(lastAuth.get(), "Authorization must not be sent to the redirect target host")
+        // The redirect hop re-issued the SAME Range request.
+        assertEquals("bytes=1234-", cdnServer.lastRequest.get()!!.headers["range"])
+        downloadServer.stop()
+    }
+
+    // ---- token rule (pure + end-to-end) ----
+
+    @Test
+    fun authIsOnlySentToHuggingFaceHosts() {
+        val c = client(withToken = "hf_secret_token")
+        // The single rule both connection paths use:
+        assertTrue(c.shouldSendAuthTo("https://huggingface.co/a/b/resolve/main/f.gguf"))
+        assertTrue(c.shouldSendAuthTo("https://huggingface.co/api/models?x=1"))
+        // CDN hosts and arbitrary redirect targets must NOT receive the token.
+        assertEquals(false, c.shouldSendAuthTo("https://cdn-lfs.huggingface.co/repo/9217f5db/f.gguf"))
+        assertEquals(false, c.shouldSendAuthTo("http://127.0.0.1:9999/file.gguf"))
+        assertEquals(false, c.shouldSendAuthTo("https://evil.example.com/steal"))
     }
 
     @Test
     fun noTokenMeansNoAuthorizationHeader() {
-        val conn = client().openDownloadConnection("$baseUrl/big/repo/resolve/main/file.gguf", 0)
-        assertEquals(302, conn.responseCode)
+        val downloadServer = TinyHttpServer { _ -> TinyHttpServer.Response(200, body = "x".toByteArray()) }
+        val port = downloadServer.start()
+        val conn = client().openDownloadConnection("http://127.0.0.1:$port/f.gguf", 0)
+        assertEquals(200, conn.responseCode)
         conn.disconnect()
-        assertNull(lastAuth.get())
+        assertNull(downloadServer.lastRequest.get()!!.headers["authorization"])
+        downloadServer.stop()
     }
 
     // ---- revision-pinned URLs ----
@@ -170,4 +237,6 @@ class HfApiClientMockServerTest {
             client().resolveUrl("a/b", "file.gguf", null),
         )
     }
+
+    private fun runBlockingTest(block: suspend () -> Unit) = runBlocking { block() }
 }

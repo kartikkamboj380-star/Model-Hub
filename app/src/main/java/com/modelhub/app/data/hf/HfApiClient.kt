@@ -96,7 +96,7 @@ class HfApiClient(
                 readTimeout = 120_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", USER_AGENT)
-                if (sameHost(current, BASE)) {
+                if (shouldSendAuthTo(current)) {
                     token?.let { setRequestProperty("Authorization", "Bearer $it") }
                 }
                 if (resumeFromBytes > 0) {
@@ -132,6 +132,13 @@ class HfApiClient(
         false
     }
 
+    /**
+     * The Authorization header is ONLY ever sent to huggingface.co hosts.
+     * Internal (visible to unit tests): this is the single rule both the
+     * download and the JSON paths use, verified by test.
+     */
+    internal fun shouldSendAuthTo(url: String): Boolean = sameHost(url, BASE)
+
     private fun getJson(url: String, notFoundId: String? = null): Pair<String, Map<String, String>> {
         val conn = try {
             (URL(url).openConnection() as HttpURLConnection).apply {
@@ -142,7 +149,7 @@ class HfApiClient(
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", USER_AGENT)
                 // Same rule as downloads: the token never leaves huggingface.co.
-                if (sameHost(url, BASE)) {
+                if (shouldSendAuthTo(url)) {
                     tokenProvider()?.takeIf { it.isNotBlank() }?.let {
                         setRequestProperty("Authorization", "Bearer $it")
                     }

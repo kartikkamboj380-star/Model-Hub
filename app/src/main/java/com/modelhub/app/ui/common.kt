@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,8 +58,9 @@ fun appContainer(): AppContainer {
 }
 
 /**
- * The Model Hub logo (launcher vector mark) on a navy gradient tile.
- * Used in headers, empty states and the settings footer.
+ * The Model Hub logo (launcher vector mark) on a solid calm tile.
+ * Used in headers, empty states and the settings footer. (The launcher icon
+ * itself is awaiting owner approval — see design/icon-proposal/.)
  */
 @Composable
 fun AppLogo(modifier: Modifier = Modifier, size: Dp = 44.dp) {
@@ -68,11 +68,7 @@ fun AppLogo(modifier: Modifier = Modifier, size: Dp = 44.dp) {
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF122036), Color(0xFF0A1220))
-                )
-            ),
+            .background(MaterialTheme.colorScheme.primary),
     ) {
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),

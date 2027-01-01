@@ -16,7 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.modelhub.app.R
 import com.modelhub.app.core.compat.CompatibilityEngine
 import com.modelhub.app.core.compat.DeviceProfile
 import com.modelhub.app.ui.theme.LocalTypography
@@ -29,7 +31,7 @@ import com.modelhub.app.ui.theme.LocalTypography
 @Composable
 fun YourPhoneScreen(device: DeviceProfile?, modelsUsedBytes: Long?) {
     val typography = LocalTypography.current
-    Scaffold(topBar = { TopAppBar(title = { Text("Your phone") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.your_phone_title)) }) }) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -39,7 +41,7 @@ fun YourPhoneScreen(device: DeviceProfile?, modelsUsedBytes: Long?) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (device == null) {
-                Text("Reading device info…", style = typography.body)
+                Text(stringResource(R.string.your_phone_reading), style = typography.body)
             } else {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -47,20 +49,18 @@ fun YourPhoneScreen(device: DeviceProfile?, modelsUsedBytes: Long?) {
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(device.deviceName, style = typography.title)
-                        InfoRow("Memory (RAM)", CompatibilityEngine.formatBytes(device.totalRamBytes))
-                        InfoRow("Free storage", CompatibilityEngine.formatBytes(device.freeStorageBytes))
-                        InfoRow("Models on this phone", modelsUsedBytes?.let { CompatibilityEngine.formatBytes(it) } ?: "—")
-                        InfoRow("Processor cores", device.cpuCores.toString())
-                        InfoRow("Android version", "API ${device.androidVersion}")
+                        InfoRow(stringResource(R.string.your_phone_ram), CompatibilityEngine.formatBytes(device.totalRamBytes))
+                        InfoRow(stringResource(R.string.your_phone_free_storage), CompatibilityEngine.formatBytes(device.freeStorageBytes))
+                        InfoRow(stringResource(R.string.your_phone_models_used), modelsUsedBytes?.let { CompatibilityEngine.formatBytes(it) } ?: "—")
+                        InfoRow(stringResource(R.string.your_phone_cpu_cores), device.cpuCores.toString())
+                        InfoRow(stringResource(R.string.your_phone_android), "API ${device.androidVersion}")
                         if (device.abis.isNotEmpty()) {
-                            InfoRow("Chip architecture", device.abis.joinToString(", "))
+                            InfoRow(stringResource(R.string.your_phone_abi), device.abis.joinToString(", "))
                         }
                     }
                 }
                 Text(
-                    "The fit bar on every model uses the memory and storage numbers above. " +
-                        "The estimate is plain arithmetic: the model file size plus a little working room, " +
-                        "compared to this phone's memory.",
+                    stringResource(R.string.your_phone_explainer),
                     style = typography.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

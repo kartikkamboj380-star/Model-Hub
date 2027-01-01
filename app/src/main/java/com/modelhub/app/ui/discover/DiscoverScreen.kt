@@ -52,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,15 +89,11 @@ fun DiscoverScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Brand hero band
+            // Brand header: solid, calm (brief section 4 — no gradients)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF0B2536), Color(0xFF0A1220), Color(0xFF0F3D3A))
-                        )
-                    )
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 Row(
@@ -111,12 +106,12 @@ fun DiscoverScreen(
                             "Model Hub",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
                             "Download & run AI models, right on your phone",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFB6C6D8),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }

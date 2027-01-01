@@ -29,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.modelhub.app.R
 import com.modelhub.app.ui.theme.LocalTypography
 
 private data class OnboardingStep(
@@ -49,18 +51,18 @@ fun OnboardingScreen(onDone: () -> Unit) {
     val steps = listOf(
         OnboardingStep(
             icon = { Icon(Icons.Filled.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = "Small AI models on your phone",
-            body = "Model Hub finds small language models (GGUF) you can download and run on this phone — no account, no ads, nothing sent anywhere.",
+            title = stringResource(R.string.onboarding_title_1),
+            body = stringResource(R.string.onboarding_body_1),
         ),
         OnboardingStep(
             icon = { Icon(Icons.Filled.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = "You see the fit before you download",
-            body = "Every model shows a memory bar: green means it runs well, amber means it may be slow, red means it is too big for this phone. The estimate is plain arithmetic from the file size and your phone's memory.",
+            title = stringResource(R.string.onboarding_title_2),
+            body = stringResource(R.string.onboarding_body_2),
         ),
         OnboardingStep(
             icon = { Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = "Everything stays on this phone",
-            body = "Models, chats and settings live in this app's private storage. Chatting works offline after the download. The only network use is Hugging Face when you browse or download.",
+            title = stringResource(R.string.onboarding_title_3),
+            body = stringResource(R.string.onboarding_body_3),
         ),
     )
     var page by remember { mutableIntStateOf(0) }
@@ -96,13 +98,13 @@ fun OnboardingScreen(onDone: () -> Unit) {
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (page < steps.lastIndex) {
-                Button(onClick = { page++ }, modifier = Modifier.fillMaxWidth()) { Text("Next") }
-                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Skip") }
+                Button(onClick = { page++ }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_next)) }
+                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
             } else {
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.Check, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Get started")
+                    Text(stringResource(R.string.onboarding_get_started))
                 }
             }
         }

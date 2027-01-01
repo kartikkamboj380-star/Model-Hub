@@ -125,6 +125,9 @@ fun ChatScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                             OutlinedButton(onClick = onBack) { Text("Back to library") }
+                            if (state.showTryAnyway) {
+                                Button(onClick = { viewModel.retryLoad() }) { Text("Try anyway") }
+                            }
                         }
                     }
                 }

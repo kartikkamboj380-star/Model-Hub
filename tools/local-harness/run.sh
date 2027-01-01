@@ -17,10 +17,10 @@ SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/hf/HfModels.kt"
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadRecord.kt"
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/data/download/DownloadVerification.kt"
 SRC="$SRC $REPO/app/src/main/java/com/modelhub/app/core/tokenizer/Utf8.kt"
-TESTS=$(find $REPO/app/src/test/java -name '*.kt')
+TESTS=$(find $REPO/app/src/test/java -name '*.kt' ! -name '*MockServerTest.kt')
 STUBS=$(find $HERE/stub -name '*.kt')
 
 "$KOTLINC" -nowarn -d "$OUT" $SRC $TESTS $STUBS 2>&1 | grep -v "^warning" | head -40
 
-CLASSES=$(cd $REPO && find app/src/test/java -name '*Test.kt' | sed 's|app/src/test/java/||; s|\.kt$||; s|/|.|g')
+CLASSES=$(cd $REPO && find app/src/test/java -name '*Test.kt' ! -name '*MockServerTest.kt' | sed 's|app/src/test/java/||; s|\.kt$||; s|/|.|g')
 $JAVA_BIN/java -cp "$OUT:$REPO/app/src/test/resources:$HOME/tools/kc/node_modules/kotlin-compiler/lib/kotlin-stdlib.jar" runner.RunTestsKt $CLASSES

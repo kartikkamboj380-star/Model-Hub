@@ -54,7 +54,7 @@ sealed interface ChatLoadState {
         val source: ChatSource = ChatSource.LOCAL,
     ) : ChatLoadState
 
-    data class Error(val message: String) : ChatLoadState
+    data class Error(val message: String, val showTryAnyway: Boolean = false) : ChatLoadState
 }
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -97,12 +97,36 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         )
     }
 
+    private var lastRequestedPath: File? = null
+
     fun loadModel(path: File) {
+        lastRequestedPath = path
         if (loadedFile?.absolutePath == path.absolutePath && loadState is ChatLoadState.Ready) return
+        // Crash-loop guard: if the previous attempt for THIS file died with the
+        // process, do not auto-load it again (brief §13). One explicit retry is
+        // allowed ("Try anyway") and re-arms the guard.
+        if (container.loadGuard.isSuspect(path.absolutePath)) {
+            loadState = ChatLoadState.Error(
+                "The app closed while loading this model. It may be too large for this phone — try a smaller quantization.",
+                showTryAnyway = true,
+            )
+            return
+        }
+        startLoad(path)
+    }
+
+    fun retryLoad() {
+        val path = lastRequestedPath ?: return
+        container.loadGuard.clear()
+        startLoad(path)
+    }
+
+    private fun startLoad(path: File) {
         stopGeneration()
         closeEngine()
         loadState = ChatLoadState.Loading
         messages = emptyList()
+        container.loadGuard.markLoading(path.absolutePath)
         viewModelScope.launch {
             try {
                 val prepared = withContext(Dispatchers.IO) {
@@ -126,6 +150,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 config = prepared.config
                 chatTemplate = prepared.template
                 loadedFile = path
+                container.loadGuard.markSuccess(path.absolutePath)
                 loadState = ChatLoadState.Ready(prepared.displayName, 0, prepared.contextMax)
             } catch (e: CancellationException) {
                 throw e

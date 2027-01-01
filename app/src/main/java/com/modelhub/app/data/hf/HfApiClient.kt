@@ -80,24 +80,56 @@ class HfApiClient(
         "$BASE/${encodePath(modelId)}/resolve/${encodePath(revision?.takeIf { it.isNotBlank() } ?: "main")}/${encodePath(filename)}"
 
     /**
-     * Opens a connection for a (possibly resumed) file download.
-     * Caller owns the connection and must disconnect it.
+     * Opens a connection for a (possibly resumed) file download, following up
+     * to 5 redirects manually. The Authorization header is only ever sent to
+     * huggingface.co: on a redirect to a DIFFERENT host the token is stripped
+     * (brief §9: "confirm that redirects to other hosts do not receive it").
+     * Caller owns the returned connection and must disconnect it.
      */
     fun openDownloadConnection(url: String, resumeFromBytes: Long): HttpURLConnection {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 30_000
-            readTimeout = 120_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            tokenProvider()?.takeIf { it.isNotBlank() }?.let {
-                setRequestProperty("Authorization", "Bearer $it")
+        var current = url
+        val token = tokenProvider()?.takeIf { it.isNotBlank() }
+        repeat(MAX_REDIRECTS) { redirect ->
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 30_000
+                readTimeout = 120_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", USER_AGENT)
+                if (sameHost(current, BASE)) {
+                    token?.let { setRequestProperty("Authorization", "Bearer $it") }
+                }
+                if (resumeFromBytes > 0) {
+                    setRequestProperty("Range", "bytes=$resumeFromBytes-")
+                }
             }
-            if (resumeFromBytes > 0) {
-                setRequestProperty("Range", "bytes=$resumeFromBytes-")
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw HfException.Http(code, "redirect without Location")
+                }
+                current = resolveRedirect(current, location)
+                return@repeat
             }
+            return conn
         }
-        return conn
+        throw HfException.Http(310, "Too many redirects")
+    }
+
+    /** Resolves a Location header against the current URL. */
+    private fun resolveRedirect(current: String, location: String): String {
+        if (location.startsWith("http://") || location.startsWith("https://")) return location
+        val base = URL(current)
+        val path = if (location.startsWith("/")) location else "/" + location
+        return URL(base.protocol, base.host, base.port, path).toString()
+    }
+
+    private fun sameHost(url: String, base: String): Boolean = try {
+        URL(url).host.equals(URL(base).host, ignoreCase = true)
+    } catch (e: Exception) {
+        false
     }
 
     private fun getJson(url: String, notFoundId: String? = null): Pair<String, Map<String, String>> {
@@ -106,11 +138,14 @@ class HfApiClient(
                 requestMethod = "GET"
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", USER_AGENT)
-                tokenProvider()?.takeIf { it.isNotBlank() }?.let {
-                    setRequestProperty("Authorization", "Bearer $it")
+                // Same rule as downloads: the token never leaves huggingface.co.
+                if (sameHost(url, BASE)) {
+                    tokenProvider()?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
             }
         } catch (e: IOException) {
@@ -179,6 +214,7 @@ class HfApiClient(
     companion object {
         const val BASE = "https://huggingface.co"
         const val USER_AGENT = "ModelHub/1.0 (Android; Jetpack Compose)"
+        private const val MAX_REDIRECTS = 5
 
         /** Encodes each path segment; model ids are [A-Za-z0-9._-/] in practice. */
         fun encodePath(path: String): String =

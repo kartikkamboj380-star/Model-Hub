@@ -60,7 +60,7 @@ class HfApiClient(
         val models = (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let { parseModelSummary(it) }
         }
-        SearchPage(models, parseNextLink(headers["Link"]))
+        SearchPage(models, parseNextLink(headers.entries.firstOrNull { it.key.equals("link", ignoreCase = true) }?.value))
     }
 
     suspend fun getModelDetail(modelId: String): HfModelDetail = withContext(Dispatchers.IO) {

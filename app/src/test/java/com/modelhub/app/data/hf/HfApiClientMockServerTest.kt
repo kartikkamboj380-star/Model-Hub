@@ -116,20 +116,6 @@ class HfApiClientMockServerTest {
                         headers = mapOf("Link" to "<$apiUrl/api/models?page=2&limit=2>; rel=\"next\""),
                         body = """[{"id":"a/b","downloads":5}]""".toByteArray(),
                     )
-                req.path.endsWith("/missing") -> TinyHttpServer.Response(404, body = """{"error":"not found"}""".toByteArray())
-                req.path.endsWith("/gated401") -> TinyHttpServer.Response(401, body = """{"error":"auth"}""".toByteArray())
-                req.path.endsWith("/forbidden403") -> TinyHttpServer.Response(403, body = """{"error":"gated"}""".toByteArray())
-                req.path.endsWith("/rate429") ->
-                    TinyHttpServer.Response(429, headers = mapOf("Retry-After" to "7"), body = """{"error":"slow down"}""".toByteArray())
-                req.path.endsWith("/boom500") -> TinyHttpServer.Response(500, body = "oops".toByteArray())
-                req.path.startsWith("/api/models") && req.query?.contains("page=2") == true ->
-                    TinyHttpServer.Response(200, body = """[{"id":"c/d","downloads":6}]""".toByteArray())
-                req.path.startsWith("/api/models") ->
-                    TinyHttpServer.Response(
-                        200,
-                        headers = mapOf("Link" to "<$apiUrl/api/models?page=2&limit=2>; rel=\"next\""),
-                        body = """[{"id":"a/b","downloads":5}]""".toByteArray(),
-                    )
                 else -> TinyHttpServer.Response(404, body = ByteArray(0))
             }
         }

@@ -59,12 +59,12 @@ class DownloadRepository(
 
         val expected = expectedSizeBytes ?: 0L
         if (expected > 0) {
-            val needed = (expected * 1.10).toLong()
+            val needed = expected + STORAGE_HEADROOM_BYTES
             val profile = DeviceInfoProvider.profile(context)
             if (profile.freeStorageBytes < needed) {
                 throw DownloadException(
-                    "Not enough free storage: this file needs about ${_format(needed)} free, " +
-                        "but only ${_format(profile.freeStorageBytes)} is available."
+                    "Not enough free storage: this file needs about ${_format(needed)} free " +
+                        "(file plus working room), but only ${_format(profile.freeStorageBytes)} is available."
                 )
             }
         }
@@ -99,12 +99,12 @@ class DownloadRepository(
 
         val totalBytes = plan.plannedFiles.sumOf { it.sizeBytes ?: 0L }
         if (totalBytes > 0) {
-            val needed = (totalBytes * 1.10).toLong()
+            val needed = totalBytes + STORAGE_HEADROOM_BYTES
             val profile = DeviceInfoProvider.profile(context)
             if (profile.freeStorageBytes < needed) {
                 throw DownloadException(
-                    "Not enough free storage: this model needs about ${_format(needed)} free, " +
-                        "but only ${_format(profile.freeStorageBytes)} is available."
+                    "Not enough free storage: this model needs about ${_format(needed)} free " +
+                        "(files plus working room), but only ${_format(profile.freeStorageBytes)} is available."
                 )
             }
         }
@@ -267,6 +267,9 @@ class DownloadRepository(
     }
 
     companion object {
+        /** Brief §11: require file size + 500 MB free before starting. */
+        val STORAGE_HEADROOM_BYTES: Long = 500L * 1024 * 1024
+
         fun sanitize(modelId: String): String = DownloadPaths.sanitize(modelId)
     }
 }

@@ -284,7 +284,7 @@ class DownloadWorker(
         const val KEY_TOTAL = "total"
         const val CHANNEL_ID = "model_downloads"
         const val TAG = "ModelHubDownload"
-        private const val PROGRESS_UPDATE_INTERVAL_MS = 300L
+        private const val PROGRESS_UPDATE_INTERVAL_MS = 500L // brief §12: at most twice a second
         private const val MAX_RETRIES = 3
 
         fun uniqueWorkName(recordId: String): String = "download-$recordId"

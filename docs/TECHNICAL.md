@@ -11,11 +11,16 @@ against a NumPy reference, and the full Android app on top.
 
 - **JVM unit tests: 55 passing** (50 core + 5 Hugging Face parser tests).
   Run with `./gradlew testDebugUnitTest`.
-- **APK build:** verified in GitHub Actions (`.github/workflows/android.yml`
-  runs `testDebugUnitTest`, `assembleDebug`, and a lint pass on every push).
-  The sandbox used for development has no Android SDK and no route to
-  dl.google.com/Maven Central, so the APK itself is compiled in CI/local
-  machines — never claimed otherwise.
+- **APK build: verified in GitHub Actions.** `.github/workflows/android.yml`
+  runs `testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`, and a
+  lint pass on every push; a green run attaches `modelhub-debug-apk`
+  (17.7 MB) as a build artifact. The development sandbox has no Android SDK
+  and no route to dl.google.com/Maven Central or the Actions log/artifact
+  hosts, so compilation was verified by CI rather than locally — the CI
+  script (`.github/scripts/gradle-run.sh`) re-emits compiler/test errors as
+  check-run annotations for exactly that reason. Several real compile errors
+  (a lost closing brace, wrong property/overload names) were found and fixed
+  through that loop before the first green build.
 
 ## Inference engine (pure Kotlin, llama.cpp semantics)
 

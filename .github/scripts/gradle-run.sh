@@ -15,13 +15,47 @@ log = sys.argv[1]
 lines = open(log, errors="ignore").read().splitlines()
 emitted = 0
 
+def clean_file(f):
+    f = f.strip()
+    if f.startswith("file://"):
+        f = f[len("file://"):]
+    return f
+
+# 1) Kotlin compiler errors, e.g. "e: /path/File.kt:12:34: message"
+#    or "e: file:///path/File.kt:12:34: message" (worker mode).
+pat = re.compile(r"(\S.*?\.kt):(\d+):(\d+):\s*(.*)")
 for line in lines:
-    m = re.match(r"e:\s+(.+?):(\d+):(\d+):\s*(.*)", line)
-    if m and emitted < 40:
+    if emitted >= 40:
+        break
+    m = pat.search(line)
+    if m and ("e:" in line[:8] or "error" in line.lower()):
         f, l, c, msg = m.groups()
-        print(f"::error file={f},line={l},col={c}::{msg[:400]}")
+        print(f"::error file={clean_file(f)},line={l},col={c}::{msg[:400]}")
         emitted += 1
 
+# 2) Any line that looks like a Kotlin source location.
+if emitted == 0:
+    for line in lines:
+        if emitted >= 40:
+            break
+        m = pat.search(line)
+        if m:
+            f, l, c, msg = m.groups()
+            print(f"::error file={clean_file(f)},line={l},col={c}::{msg[:400]}")
+            emitted += 1
+
+# 3) Raw compiler-ish lines.
+if emitted == 0:
+    needles = ("Unresolved reference", "Type mismatch", "Cannot infer",
+               "Overload resolution ambiguity", "error:", "No value passed")
+    for line in lines:
+        if emitted >= 40:
+            break
+        if any(n in line for n in needles):
+            print(f"::error::{line.strip()[:400]}")
+            emitted += 1
+
+# 4) Gradle failure summary.
 if emitted == 0:
     for i, line in enumerate(lines):
         if "What went wrong" in line or line.startswith("FAILURE:"):
@@ -31,6 +65,7 @@ if emitted == 0:
                     print(f"::error::{msg[:400]}")
             break
 
+# 5) JUnit test failures from XML reports.
 for path in glob.glob("**/test-results/**/*.xml", recursive=True):
     try:
         tree = ET.parse(path)
